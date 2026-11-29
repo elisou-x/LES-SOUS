@@ -1,9 +1,8 @@
 {
-  "name": "Brume Budget",
-  "short_name": "Brume",
+  "name": "LES SOUS",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#F2EDE4",
+  "background_color": "#FFFFFF",
   "theme_color": "#F2EDE4",
   "icons": [
     {

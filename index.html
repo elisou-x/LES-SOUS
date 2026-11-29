@@ -1,0 +1,2005 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#F2EDE4" id="metaThemeColor" />
+  <title>Brume — Budget Automnal</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%234F6D61'/%3E%3Ctext x='50' y='67' font-size='52' text-anchor='middle'%3E%F0%9F%8D%82%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #F2EDE4;
+      --card: #FAF7F2;
+      --card-soft: #EDE6DA;
+      --text: #2C2926;
+      --muted: #756D65;
+      --border: #E0D7C9;
+      --accent: #B56E58;
+    }
+    body.dark {
+      --bg: #232426;
+      --card: #2E3033;
+      --card-soft: #383B3F;
+      --text: #EBE7E0;
+      --muted: #A39E96;
+      --border: #404348;
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: contain;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .card-soft {
+      background: var(--card-soft);
+    }
+    .muted { color: var(--muted); }
+    .accent-bg { background: var(--accent); color: #FAF7F2; }
+    .accent-text { color: var(--accent); }
+    .input-field {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 0.65rem 0.85rem;
+      width: 100%;
+      outline: none;
+    }
+    .input-field:focus {
+      border-color: var(--accent);
+    }
+    .modal-backdrop {
+      background: rgba(20, 19, 18, 0.58);
+      backdrop-filter: blur(3px);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen pb-28">
+
+<!-- ==================== ÉCRAN CONNEXION ==================== -->
+<div id="authScreen" class="hidden min-h-screen flex items-center justify-center p-5">
+  <div class="card rounded-3xl p-6 w-full max-w-sm shadow-sm">
+    <div class="text-center mb-6">
+      <div class="text-4xl mb-2">🍂</div>
+      <h1 class="text-2xl font-bold tracking-tight">Brume</h1>
+      <p class="text-sm muted mt-1">Ton argent réellement disponible, au calme.</p>
+    </div>
+
+    <div class="flex rounded-xl p-1 card-soft mb-4 text-sm font-medium">
+      <button id="authTabLogin" onclick="setAuthMode('login')" class="flex-1 py-2 rounded-lg accent-bg">Connexion</button>
+      <button id="authTabSignup" onclick="setAuthMode('signup')" class="flex-1 py-2 rounded-lg muted">Créer un compte</button>
+    </div>
+
+    <form id="authForm" onsubmit="handleAuth(event)" class="space-y-3">
+      <div>
+        <label class="text-xs muted font-medium">E-mail</label>
+        <input id="authEmail" type="email" required class="input-field mt-1" placeholder="prenom@exemple.fr" />
+      </div>
+      <div>
+        <label class="text-xs muted font-medium">Mot de passe (6 car. min.)</label>
+        <input id="authPassword" type="password" required minlength="6" class="input-field mt-1" placeholder="••••••••" />
+      </div>
+      <p id="authError" class="text-xs text-red-500 hidden"></p>
+      <p id="authInfo" class="text-xs text-emerald-700 hidden"></p>
+      <button type="submit" id="authSubmitBtn" class="w-full py-3 rounded-xl font-semibold accent-bg mt-2">
+        Se connecter
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- ==================== APPLICATION PRINCIPALE ==================== -->
+<div id="appScreen" class="hidden max-w-lg mx-auto">
+
+  <!-- En-tête fixe -->
+  <header class="sticky top-0 z-20 px-4 pt-3 pb-2.5 backdrop-blur-md" style="background: color-mix(in srgb, var(--bg) 88%, transparent);">
+    <div class="flex items-center justify-between">
+      <div>
+        <div class="text-xs muted font-medium" id="cycleLabel">Cycle en cours</div>
+        <div class="text-lg font-bold tracking-tight flex items-center gap-2">
+          <span id="totalAvailableHeader">0,00 €</span>
+          <span class="text-xs font-normal muted" id="daysLeftBadge"></span>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button onclick="openScheduledModal()" class="relative card w-10 h-10 rounded-xl flex items-center justify-center text-lg" title="Paiements planifiés">
+          📅
+          <span id="schedBadge" class="hidden absolute -top-1 -right-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full accent-bg">0</span>
+        </button>
+        <button onclick="openGlobalStatsModal()" class="card w-10 h-10 rounded-xl flex items-center justify-center text-lg" title="Statistiques globales">
+          📊
+        </button>
+        <button onclick="openSettingsModal()" class="card w-10 h-10 rounded-xl flex items-center justify-center text-lg" title="Réglages">
+          ⚙️
+        </button>
+      </div>
+    </div>
+
+    <!-- Bandeau d'alerte paiements manuels à faire -->
+    <button id="manualAlertBanner" onclick="openScheduledModal()" class="hidden w-full mt-2.5 px-3.5 py-2.5 rounded-xl text-left text-xs flex items-center justify-between shadow-sm" style="background:#B56E58; color:#FAF7F2;">
+      <span id="manualAlertText" class="font-medium"></span>
+      <span class="underline ml-2 shrink-0">Voir</span>
+    </button>
+  </header>
+
+  <!-- VUE ACCUEIL -->
+  <main id="viewHome" class="px-4 pt-2 space-y-5"></main>
+
+  <!-- VUE PRÉVISIONNEL -->
+  <main id="viewForecast" class="hidden px-4 pt-2 space-y-4"></main>
+
+  <!-- Barre de navigation inférieure -->
+  <nav class="fixed bottom-0 left-0 right-0 z-20 border-t" style="background: var(--card); border-color: var(--border);">
+    <div class="max-w-lg mx-auto flex items-center justify-around py-2.5 px-4">
+      <button onclick="switchMainTab('home')" id="navHome" class="flex flex-col items-center gap-0.5 text-xs font-semibold accent-text px-6 py-1 rounded-xl">
+        <span class="text-lg">🍂</span>
+        <span>Accueil</span>
+      </button>
+      <div class="w-14"></div>
+      <button onclick="switchMainTab('forecast')" id="navForecast" class="flex flex-col items-center gap-0.5 text-xs font-medium muted px-6 py-1 rounded-xl">
+        <span class="text-lg">🔮</span>
+        <span>Prévisionnel</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Bouton + flottant -->
+  <button onclick="openQuickAddModal('expense')" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 w-14 h-14 rounded-2xl shadow-lg flex items-center justify-center text-3xl font-light active:scale-95 transition" style="background:#4B5D73; color:#FAF7F2;" title="Ajouter">
+    +
+  </button>
+</div>
+
+<!-- ==================== CONTENEUR DE MODALES ==================== -->
+<div id="modalRoot" class="hidden fixed inset-0 z-40 modal-backdrop flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target===this) closeModal()">
+  <div id="modalContent" class="card w-full sm:max-w-md max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 shadow-xl"></div>
+</div>
+
+<!-- Toast discret -->
+<div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-medium shadow-lg accent-bg"></div>
+
+<script>
+/* =====================================================================
+   CONFIGURATION SUPABASE — REMPLACE LES 2 VALEURS CI-DESSOUS
+   ===================================================================== */
+const SUPABASE_URL = 'https://shfphzepsbairspqfgap.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_EA03zPR6T8UEiSk0JOvKWQ_-AKhlpcI';
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+/* =====================================================================
+   PALETTE "AUTOMNE DÉLAVÉ"
+   ===================================================================== */
+const PALETTE = [
+  { key: 'terracotta', name: 'Terracotta passé',    hex: '#B56E58' },
+  { key: 'sapin',      name: 'Vert sapin brumeux',  hex: '#4F6D61' },
+  { key: 'marine',     name: 'Marine ardoise',      hex: '#4B5D73' },
+  { key: 'prune',      name: 'Prune fanée',         hex: '#7A5463' },
+  { key: 'ocre',       name: 'Ocre sec',            hex: '#B8965A' },
+  { key: 'mousse',     name: 'Mousse',              hex: '#7D8A6B' },
+  { key: 'sauge',      name: 'Sauge sombre',        hex: '#5E716A' },
+  { key: 'argile',     name: 'Argile',              hex: '#9E7B6B' },
+  { key: 'taupe',      name: 'Taupe',               hex: '#857B74' }
+];
+
+const ICONS = ['🏠','🛒','✈️','💳','🎁','☕','🍽️','👕','💊','🎮','📚','🎵','🐾','🪴','🚆','💡','🌱','✨','🍂','💼'];
+
+function colorHex(key) {
+  return (PALETTE.find(p => p.key === key) || PALETTE[0]).hex;
+}
+
+/* =====================================================================
+   ÉTAT GLOBAL
+   ===================================================================== */
+const state = {
+  user: null,
+  workspace: null,
+  budgets: [],
+  categories: [],
+  savingsPots: [],
+  debts: [],
+  transactions: [],
+  scheduled: [],
+  forecastOverrides: [],
+  mainTab: 'home',
+  forecastMonths: 6,
+  authMode: 'login',
+  charts: []
+};
+
+/* =====================================================================
+   UTILITAIRES DATES, FORMATAGE, SÉCURITÉ
+   ===================================================================== */
+function esc(str) {
+  return String(str ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function fmtMoney(n) {
+  const num = Number(n || 0);
+  return num.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+}
+
+function toLocalISO(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseISO(str) {
+  const [y, m, d] = str.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function clampedDate(year, monthIndex, day) {
+  const lastDay = new Date(year, monthIndex + 1, 0).getDate();
+  return new Date(year, monthIndex, Math.min(day, lastDay));
+}
+
+function getCycleRange(payday = 28, offsetMonths = 0) {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let startYear = today.getFullYear();
+  let startMonth = today.getMonth();
+  const thisMonthPayday = clampedDate(startYear, startMonth, payday);
+  if (today < thisMonthPayday) {
+    startMonth -= 1;
+  }
+  startMonth += offsetMonths;
+  const start = clampedDate(startYear, startMonth, payday);
+  const nextStart = clampedDate(start.getFullYear(), start.getMonth() + 1, payday);
+  const end = new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1);
+
+  const msPerDay = 86400000;
+  const totalDays = Math.max(1, Math.round((end - start) / msPerDay) + 1);
+  let daysLeft = Math.round((end - today) / msPerDay) + 1;
+  if (daysLeft < 1) daysLeft = 1;
+  const daysElapsed = Math.min(totalDays, Math.max(1, Math.round((today - start) / msPerDay) + 1));
+
+  return {
+    start, end,
+    startISO: toLocalISO(start),
+    endISO: toLocalISO(end),
+    totalDays, daysLeft, daysElapsed,
+    monthKey: `${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,'0')}`,
+    label: `${start.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})} → ${end.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}`
+  };
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+}
+
+function applyTheme() {
+  if (!state.workspace) return;
+  const isDark = state.workspace.theme === 'dark';
+  document.body.classList.toggle('dark', isDark);
+  document.documentElement.style.setProperty('--accent', state.workspace.accent_color || '#B56E58');
+  document.getElementById('metaThemeColor').setAttribute('content', isDark ? '#232426' : '#F2EDE4');
+}
+
+function clearCharts() {
+  state.charts.forEach(c => { try { c.destroy(); } catch(e) {} });
+  state.charts = [];
+}
+
+function openModal(html) {
+  clearCharts();
+  document.getElementById('modalContent').innerHTML = html;
+  document.getElementById('modalRoot').classList.remove('hidden');
+}
+
+function closeModal() {
+  clearCharts();
+  document.getElementById('modalRoot').classList.add('hidden');
+  document.getElementById('modalContent').innerHTML = '';
+}
+
+/* =====================================================================
+   AUTHENTIFICATION & INITIALISATION
+   ===================================================================== */
+function setAuthMode(mode) {
+  state.authMode = mode;
+  document.getElementById('authTabLogin').className = 'flex-1 py-2 rounded-lg ' + (mode === 'login' ? 'accent-bg' : 'muted');
+  document.getElementById('authTabSignup').className = 'flex-1 py-2 rounded-lg ' + (mode === 'signup' ? 'accent-bg' : 'muted');
+  document.getElementById('authSubmitBtn').textContent = mode === 'login' ? 'Se connecter' : 'Créer mon compte';
+  document.getElementById('authError').classList.add('hidden');
+  document.getElementById('authInfo').classList.add('hidden');
+}
+
+async function handleAuth(e) {
+  e.preventDefault();
+  const email = document.getElementById('authEmail').value.trim();
+  const password = document.getElementById('authPassword').value;
+  const errEl = document.getElementById('authError');
+  const infoEl = document.getElementById('authInfo');
+  errEl.classList.add('hidden');
+  infoEl.classList.add('hidden');
+
+  const btn = document.getElementById('authSubmitBtn');
+  btn.disabled = true;
+
+  try {
+    if (state.authMode === 'login') {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    } else {
+      const { data, error } = await sb.auth.signUp({ email, password });
+      if (error) throw error;
+      if (!data.session) {
+        infoEl.textContent = 'Compte créé ! Vérifie tes e-mails pour confirmer puis connecte-toi.';
+        infoEl.classList.remove('hidden');
+        btn.disabled = false;
+        return;
+      }
+    }
+    await bootApp();
+  } catch (err) {
+    errEl.textContent = err.message || 'Erreur de connexion';
+    errEl.classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function logout() {
+  await sb.auth.signOut();
+  state.user = null;
+  state.workspace = null;
+  closeModal();
+  document.getElementById('appScreen').classList.add('hidden');
+  document.getElementById('authScreen').classList.remove('hidden');
+}
+
+async function bootApp() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) {
+    document.getElementById('authScreen').classList.remove('hidden');
+    document.getElementById('appScreen').classList.add('hidden');
+    return;
+  }
+  state.user = session.user;
+  document.getElementById('authScreen').classList.add('hidden');
+  document.getElementById('appScreen').classList.remove('hidden');
+
+  // Récupérer ou initialiser l'espace personnel
+  let { data: wsList } = await sb.from('workspaces').select('*').order('created_at', { ascending: true });
+  if (!wsList || wsList.length === 0) {
+    const { data: newWs, error: wsErr } = await sb.from('workspaces').insert({
+      name: 'Mon espace',
+      owner_id: state.user.id,
+      payday: 28,
+      theme: 'light',
+      accent_color: '#B56E58',
+      annual_savings_goal: 2400,
+      expected_salary: 2000
+    }).select().single();
+    if (wsErr) { alert('Erreur initialisation : ' + wsErr.message); return; }
+
+    await sb.from('workspace_members').insert({
+      workspace_id: newWs.id,
+      user_id: state.user.id,
+      role: 'owner'
+    });
+
+    // Budgets de départ
+    await sb.from('budgets').insert([
+      { workspace_id: newWs.id, name: 'Le Reste',  icon: '🏠', color_key: 'sapin',      balance: 0, monthly_target: 600, is_default_income: true,  sort_order: 0 },
+      { workspace_id: newWs.id, name: 'Courses',   icon: '🛒', color_key: 'terracotta', balance: 0, monthly_target: 250, is_default_income: false, sort_order: 1 },
+      { workspace_id: newWs.id, name: 'Vacances',  icon: '✈️', color_key: 'marine',     balance: 0, monthly_target: 150, is_default_income: false, sort_order: 2 }
+    ]);
+
+    // Étiquettes de départ
+    await sb.from('categories').insert([
+      { workspace_id: newWs.id, name: 'Courses',     type: 'expense' },
+      { workspace_id: newWs.id, name: 'Logement',    type: 'expense' },
+      { workspace_id: newWs.id, name: 'Sorties',     type: 'expense' },
+      { workspace_id: newWs.id, name: 'Cadeaux',     type: 'expense' },
+      { workspace_id: newWs.id, name: 'Abonnements', type: 'expense' },
+      { workspace_id: newWs.id, name: 'Transport',   type: 'expense' },
+      { workspace_id: newWs.id, name: 'Santé',       type: 'expense' },
+      { workspace_id: newWs.id, name: 'Shopping',    type: 'expense' },
+      { workspace_id: newWs.id, name: 'Salaire',     type: 'income' },
+      { workspace_id: newWs.id, name: 'Remboursement', type: 'income' }
+    ]);
+
+    // Cagnotte d'épargne de départ
+    await sb.from('savings_pots').insert([
+      { workspace_id: newWs.id, name: 'Sécurité', icon: '🌱', color_key: 'sauge', balance: 0, target: 2000 }
+    ]);
+
+    state.workspace = newWs;
+  } else {
+    state.workspace = wsList[0];
+  }
+
+  applyTheme();
+  await loadAllData();
+}
+
+async function loadAllData() {
+  const wsId = state.workspace.id;
+  const [bRes, cRes, sRes, dRes, tRes, pRes, fRes] = await Promise.all([
+    sb.from('budgets').select('*').eq('workspace_id', wsId).order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
+    sb.from('categories').select('*').eq('workspace_id', wsId).order('name', { ascending: true }),
+    sb.from('savings_pots').select('*').eq('workspace_id', wsId).order('created_at', { ascending: true }),
+    sb.from('debts').select('*').eq('workspace_id', wsId).order('is_settled', { ascending: true }).order('created_at', { ascending: false }),
+    sb.from('transactions').select('*').eq('workspace_id', wsId).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(800),
+    sb.from('scheduled_payments').select('*').eq('workspace_id', wsId).eq('is_active', true).order('next_due_date', { ascending: true }),
+    sb.from('forecast_overrides').select('*').eq('workspace_id', wsId)
+  ]);
+
+  state.budgets = bRes.data || [];
+  state.categories = cRes.data || [];
+  state.savingsPots = sRes.data || [];
+  state.debts = dRes.data || [];
+  state.transactions = tRes.data || [];
+  state.scheduled = pRes.data || [];
+  state.forecastOverrides = fRes.data || [];
+
+  renderAll();
+}
+
+/* =====================================================================
+   RENDU PRINCIPAL
+   ===================================================================== */
+function switchMainTab(tab) {
+  state.mainTab = tab;
+  document.getElementById('viewHome').classList.toggle('hidden', tab !== 'home');
+  document.getElementById('viewForecast').classList.toggle('hidden', tab !== 'forecast');
+  document.getElementById('navHome').className = 'flex flex-col items-center gap-0.5 text-xs px-6 py-1 rounded-xl ' + (tab === 'home' ? 'font-semibold accent-text' : 'font-medium muted');
+  document.getElementById('navForecast').className = 'flex flex-col items-center gap-0.5 text-xs px-6 py-1 rounded-xl ' + (tab === 'forecast' ? 'font-semibold accent-text' : 'font-medium muted');
+  if (tab === 'forecast') renderForecast();
+}
+
+function getPendingScheduledForCycle() {
+  const cycle = getCycleRange(state.workspace.payday, 0);
+  return state.scheduled.filter(p => p.next_due_date <= cycle.endISO);
+}
+
+function renderAll() {
+  const cycle = getCycleRange(state.workspace.payday, 0);
+  const totalBudgets = state.budgets.reduce((s, b) => s + Number(b.balance), 0);
+  document.getElementById('cycleLabel').textContent = `Cycle : ${cycle.label}`;
+  document.getElementById('totalAvailableHeader').textContent = fmtMoney(totalBudgets);
+  document.getElementById('daysLeftBadge').textContent = `• ${cycle.daysLeft} j restants`;
+
+  // Badge paiements planifiés & alerte manuels
+  const dueList = getPendingScheduledForCycle();
+  const badge = document.getElementById('schedBadge');
+  if (dueList.length > 0) {
+    badge.textContent = dueList.length;
+    badge.classList.remove('hidden');
+  } else {
+    badge.classList.add('hidden');
+  }
+
+  const manualDue = dueList.filter(p => p.is_manual);
+  const banner = document.getElementById('manualAlertBanner');
+  if (manualDue.length > 0) {
+    const manualSum = manualDue.reduce((s, p) => s + Number(p.amount), 0);
+    document.getElementById('manualAlertText').textContent =
+      `🔔 ${manualDue.length} paiement${manualDue.length>1?'s':''} manuel${manualDue.length>1?'s':''} à faire (${fmtMoney(manualSum)} réservés)`;
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+
+  renderHome();
+  if (state.mainTab === 'forecast') renderForecast();
+}
+
+async function moveWidget(key, dir) {
+  const order = [...(state.workspace.widget_order || ['budgets','savings','debts'])];
+  const idx = order.indexOf(key);
+  const target = idx + dir;
+  if (target < 0 || target >= order.length) return;
+  [order[idx], order[target]] = [order[target], order[idx]];
+  state.workspace.widget_order = order;
+  renderHome();
+  await sb.from('workspaces').update({ widget_order: order }).eq('id', state.workspace.id);
+}
+
+function renderHome() {
+  const order = state.workspace.widget_order || ['budgets','savings','debts'];
+  const container = document.getElementById('viewHome');
+  container.innerHTML = order.map((w, idx) => {
+    const arrows = `
+      <div class="flex items-center gap-1">
+        ${idx > 0 ? `<button onclick="moveWidget('${w}', -1)" class="w-7 h-7 rounded-lg card-soft text-xs muted">↑</button>` : ''}
+        ${idx < order.length - 1 ? `<button onclick="moveWidget('${w}', 1)" class="w-7 h-7 rounded-lg card-soft text-xs muted">↓</button>` : ''}
+      </div>`;
+    if (w === 'budgets') return renderBudgetsWidget(arrows);
+    if (w === 'savings') return renderSavingsWidget(arrows);
+    if (w === 'debts')   return renderDebtsWidget(arrows);
+    return '';
+  }).join('');
+}
+
+function renderBudgetsWidget(arrows) {
+  const squares = state.budgets.map(b => {
+    const bg = colorHex(b.color_key);
+    const bal = Number(b.balance);
+    return `
+      <button onclick="openBudgetDetail('${b.id}')" class="rounded-2xl p-3.5 text-left shadow-sm active:scale-[0.98] transition flex flex-col justify-between min-h-[86px]" style="background:${bg}; color:#FAF7F2;">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-xs font-semibold uppercase tracking-wide opacity-90 truncate">${esc(b.icon)} ${esc(b.name)}</span>
+          ${b.is_default_income ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-black/20">Paie</span>' : ''}
+        </div>
+        <div class="text-xl font-bold tracking-tight mt-2 ${bal < 0 ? 'underline decoration-dotted' : ''}">${fmtMoney(bal)}</div>
+      </button>`;
+  }).join('');
+
+  return `
+    <section>
+      <div class="flex items-center justify-between mb-2.5">
+        <h2 class="text-xs font-bold uppercase tracking-wider muted">Mes Budgets</h2>
+        ${arrows}
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        ${squares}
+        <button onclick="openBudgetForm()" class="rounded-2xl p-3.5 border-2 border-dashed flex flex-col items-center justify-center min-h-[86px] muted text-xs font-medium active:scale-[0.98]" style="border-color: var(--border);">
+          <span class="text-xl leading-none mb-1">+</span>
+          <span>Nouveau budget</span>
+        </button>
+      </div>
+    </section>`;
+}
+
+function renderSavingsWidget(arrows) {
+  const year = new Date().getFullYear();
+  const yearStart = `${year}-01-01`;
+  const savedThisYear = state.transactions
+    .filter(t => t.date >= yearStart && (t.type === 'savings_in' || t.type === 'savings_out'))
+    .reduce((s, t) => s + (t.type === 'savings_in' ? Number(t.amount) : -Number(t.amount)), 0);
+
+  const goal = Number(state.workspace.annual_savings_goal || 0);
+  const pct = goal > 0 ? Math.min(100, Math.max(0, Math.round((savedThisYear / goal) * 100))) : 0;
+  const monthsRemaining = Math.max(1, 12 - new Date().getMonth());
+  const perMonth = goal > savedThisYear ? (goal - savedThisYear) / monthsRemaining : 0;
+  const totalSavings = state.savingsPots.reduce((s, p) => s + Number(p.balance), 0);
+
+  const potsChips = state.savingsPots.map(p => `
+    <div class="px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" style="background:${colorHex(p.color_key)}; color:#FAF7F2;">
+      <span>${esc(p.icon)} ${esc(p.name)}</span>
+      <span class="font-bold">${fmtMoney(p.balance)}</span>
+    </div>`).join('');
+
+  return `
+    <section>
+      <div class="flex items-center justify-between mb-2.5">
+        <h2 class="text-xs font-bold uppercase tracking-wider muted">Mon Épargne</h2>
+        ${arrows}
+      </div>
+      <div onclick="openSavingsDetail()" class="card rounded-2xl p-4 cursor-pointer active:scale-[0.99] transition space-y-3">
+        <div class="flex items-baseline justify-between">
+          <div>
+            <div class="text-xs muted">Total épargné</div>
+            <div class="text-xl font-bold">${fmtMoney(totalSavings)}</div>
+          </div>
+          <div class="text-right">
+            <div class="text-xs muted">Objectif ${year}</div>
+            <div class="text-sm font-semibold">${fmtMoney(savedThisYear)} / ${fmtMoney(goal)}</div>
+          </div>
+        </div>
+        <div>
+          <div class="h-2.5 rounded-full card-soft overflow-hidden">
+            <div class="h-full rounded-full transition-all" style="width:${pct}%; background: var(--accent);"></div>
+          </div>
+          <div class="flex justify-between text-[11px] muted mt-1">
+            <span>${pct}% atteint cette année</span>
+            <span>${perMonth > 0 ? `≈ ${fmtMoney(perMonth)} / mois` : 'Objectif atteint 🎉'}</span>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-1.5 pt-1">
+          ${potsChips || '<span class="text-xs muted">Clique pour créer une cagnotte</span>'}
+        </div>
+      </div>
+    </section>`;
+}
+
+function renderDebtsWidget(arrows) {
+  const active = state.debts.filter(d => !d.is_settled);
+  const icons = { owed_to_me: '↙', i_owe: '↗', to_myself: '🔁' };
+  const labels = { owed_to_me: 'On me doit', i_owe: 'Je dois', to_myself: 'Envers moi-même' };
+
+  const rows = active.map(d => `
+    <div onclick="openDebtActionModal('${d.id}')" class="flex items-center justify-between py-2 border-b last:border-0 cursor-pointer" style="border-color: var(--border);">
+      <div class="min-w-0 pr-2">
+        <div class="text-sm font-medium truncate">${icons[d.kind]} ${esc(d.label)}</div>
+        <div class="text-[11px] muted">${labels[d.kind]}${d.note ? ' • ' + esc(d.note) : ''}</div>
+      </div>
+      <div class="text-sm font-bold shrink-0 ${d.kind === 'owed_to_me' ? 'text-emerald-700' : ''}">
+        ${d.kind === 'owed_to_me' ? '+' : '-'}${fmtMoney(d.remaining_amount)}
+      </div>
+    </div>`).join('');
+
+  return `
+    <section>
+      <div class="flex items-center justify-between mb-2.5">
+        <h2 class="text-xs font-bold uppercase tracking-wider muted">Mes Dettes <span class="font-normal">(hors solde)</span></h2>
+        <div class="flex items-center gap-1.5">
+          <button onclick="openDebtForm()" class="text-xs font-semibold px-2.5 py-1 rounded-lg card-soft accent-text">+ Ajouter</button>
+          ${arrows}
+        </div>
+      </div>
+      <div class="card rounded-2xl px-4 py-2">
+        ${rows || '<div class="py-3 text-xs muted text-center">Aucune dette en cours 🍂</div>'}
+      </div>
+    </section>`;
+}
+
+/* =====================================================================
+   MODALE + RAPIDE : DÉPENSE / REVENU / TRANSFERT
+   ===================================================================== */
+function openQuickAddModal(tab = 'expense', presetBudgetId = null) {
+  const defaultIncomeBudget = state.budgets.find(b => b.is_default_income) || state.budgets[0];
+  const chosenBudgetId = presetBudgetId || (defaultIncomeBudget ? defaultIncomeBudget.id : '');
+  const todayISO = toLocalISO(new Date());
+
+  const budgetOpts = state.budgets.map(b =>
+    `<option value="b:${b.id}" ${b.id === chosenBudgetId ? 'selected' : ''}>${esc(b.icon)} ${esc(b.name)} (${fmtMoney(b.balance)})</option>`
+  ).join('');
+  const budgetOnlyOpts = state.budgets.map(b =>
+    `<option value="${b.id}" ${b.id === chosenBudgetId ? 'selected' : ''}>${esc(b.icon)} ${esc(b.name)} (${fmtMoney(b.balance)})</option>`
+  ).join('');
+  const potOpts = state.savingsPots.map(p =>
+    `<option value="s:${p.id}">${esc(p.icon)} Épargne : ${esc(p.name)} (${fmtMoney(p.balance)})</option>`
+  ).join('');
+
+  const expenseCats = state.categories.filter(c => c.type === 'expense');
+  const incomeCats = state.categories.filter(c => c.type === 'income');
+
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">Nouvelle opération</h3>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+
+    <div class="flex rounded-xl p-1 card-soft mb-4 text-xs font-semibold">
+      <button type="button" id="qaTabExpense" onclick="switchQATab('expense')" class="flex-1 py-2 rounded-lg">Dépense</button>
+      <button type="button" id="qaTabIncome" onclick="switchQATab('income')" class="flex-1 py-2 rounded-lg">Revenu</button>
+      <button type="button" id="qaTabTransfer" onclick="switchQATab('transfer')" class="flex-1 py-2 rounded-lg">Transfert</button>
+    </div>
+
+    <form id="qaForm" onsubmit="submitQuickAdd(event)" class="space-y-3">
+      <input type="hidden" id="qaType" value="${tab}" />
+      <div>
+        <label class="text-xs muted font-medium">Montant (€)</label>
+        <input id="qaAmount" type="number" step="0.01" min="0.01" inputmode="decimal" required class="input-field mt-1 text-2xl font-bold text-center" placeholder="0,00" autofocus />
+      </div>
+
+      <div id="qaSingleBudgetWrap">
+        <label class="text-xs muted font-medium" id="qaBudgetLabel">Budget</label>
+        <select id="qaBudgetId" class="input-field mt-1">${budgetOnlyOpts}</select>
+      </div>
+
+      <div id="qaTransferWrap" class="hidden space-y-2.5">
+        <div>
+          <label class="text-xs muted font-medium">Depuis</label>
+          <select id="qaFrom" class="input-field mt-1">${budgetOpts}${potOpts}</select>
+        </div>
+        <div>
+          <label class="text-xs muted font-medium">Vers</label>
+          <select id="qaTo" class="input-field mt-1">${budgetOpts}${potOpts}</select>
+        </div>
+      </div>
+
+      <div id="qaCategoryWrap">
+        <label class="text-xs muted font-medium">Étiquette</label>
+        <div id="qaCatChips" class="flex flex-wrap gap-1.5 mt-1.5 mb-2"></div>
+        <input id="qaCategory" type="text" class="input-field text-sm" placeholder="Choisis ci-dessus ou tape une nouvelle étiquette..." />
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="text-xs muted font-medium">Date</label>
+          <input id="qaDate" type="date" value="${todayISO}" class="input-field mt-1 text-sm" />
+        </div>
+        <div id="qaBadgeWrap">
+          <label class="text-xs muted font-medium">Pastille (optionnel)</label>
+          <input id="qaBadge" type="text" class="input-field mt-1 text-sm" placeholder="Ex : Revolut" />
+        </div>
+      </div>
+
+      <div>
+        <label class="text-xs muted font-medium">Note (optionnel)</label>
+        <input id="qaNote" type="text" class="input-field mt-1 text-sm" placeholder="Détail rapide..." />
+      </div>
+
+      <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg mt-2">Enregistrer</button>
+    </form>
+  `);
+
+  window._qaCats = { expense: expenseCats, income: incomeCats };
+  switchQATab(tab);
+}
+
+function switchQATab(tab) {
+  document.getElementById('qaType').value = tab;
+  ['expense','income','transfer'].forEach(t => {
+    const btn = document.getElementById('qaTab' + t[0].toUpperCase() + t.slice(1));
+    btn.className = 'flex-1 py-2 rounded-lg ' + (t === tab ? 'accent-bg' : 'muted');
+  });
+  const isTransfer = tab === 'transfer';
+  document.getElementById('qaSingleBudgetWrap').classList.toggle('hidden', isTransfer);
+  document.getElementById('qaTransferWrap').classList.toggle('hidden', !isTransfer);
+  document.getElementById('qaCategoryWrap').classList.toggle('hidden', isTransfer);
+  document.getElementById('qaBadgeWrap').classList.toggle('hidden', isTransfer);
+  document.getElementById('qaBudgetLabel').textContent = tab === 'income' ? 'Vers le budget' : 'Depuis le budget';
+
+  if (!isTransfer) {
+    const list = window._qaCats[tab] || [];
+    document.getElementById('qaCatChips').innerHTML = list.map(c =>
+      `<button type="button" onclick="document.getElementById('qaCategory').value='${esc(c.name)}'" class="px-2.5 py-1 rounded-lg text-xs card-soft hover:opacity-80">${esc(c.name)}</button>`
+    ).join('');
+  }
+}
+
+async function submitQuickAdd(e) {
+  e.preventDefault();
+  const type = document.getElementById('qaType').value;
+  const amount = Math.round(Number(document.getElementById('qaAmount').value) * 100) / 100;
+  const date = document.getElementById('qaDate').value;
+  const note = document.getElementById('qaNote').value.trim();
+  const wsId = state.workspace.id;
+
+  if (type === 'expense' || type === 'income') {
+    const budgetId = document.getElementById('qaBudgetId').value;
+    const catName = document.getElementById('qaCategory').value.trim() || (type === 'income' ? 'Revenu' : 'Autre');
+    const badge = document.getElementById('qaBadge').value.trim();
+
+    // Enregistrer la nouvelle étiquette si elle n'existe pas encore
+    if (catName && !state.categories.some(c => c.name.toLowerCase() === catName.toLowerCase() && c.type === type)) {
+      await sb.from('categories').insert({ workspace_id: wsId, name: catName, type });
+    }
+
+    const budget = state.budgets.find(b => b.id === budgetId);
+    const newBal = Number(budget.balance) + (type === 'income' ? amount : -amount);
+
+    await sb.from('transactions').insert({
+      workspace_id: wsId, type, amount, budget_id: budgetId,
+      category_name: catName, tag_badge: badge || null, note: note || null, date
+    });
+    await sb.from('budgets').update({ balance: newBal }).eq('id', budgetId);
+    toast(type === 'income' ? 'Revenu ajouté' : 'Dépense notée');
+  } else {
+    const fromVal = document.getElementById('qaFrom').value;
+    const toVal = document.getElementById('qaTo').value;
+    if (fromVal === toVal) { toast('Choisis deux destinations différentes'); return; }
+    const [fKind, fId] = fromVal.split(':');
+    const [tKind, tId] = toVal.split(':');
+
+    if (fKind === 'b' && tKind === 'b') {
+      const fb = state.budgets.find(b => b.id === fId);
+      const tb = state.budgets.find(b => b.id === tId);
+      await sb.from('budgets').update({ balance: Number(fb.balance) - amount }).eq('id', fId);
+      await sb.from('budgets').update({ balance: Number(tb.balance) + amount }).eq('id', tId);
+      await sb.from('transactions').insert({
+        workspace_id: wsId, type: 'transfer', amount, budget_id: fId, to_budget_id: tId, note: note || null, date
+      });
+    } else if (fKind === 'b' && tKind === 's') {
+      const fb = state.budgets.find(b => b.id === fId);
+      const tp = state.savingsPots.find(p => p.id === tId);
+      await sb.from('budgets').update({ balance: Number(fb.balance) - amount }).eq('id', fId);
+      await sb.from('savings_pots').update({ balance: Number(tp.balance) + amount }).eq('id', tId);
+      await sb.from('transactions').insert({
+        workspace_id: wsId, type: 'savings_in', amount, budget_id: fId, savings_pot_id: tId, note: note || null, date
+      });
+    } else if (fKind === 's' && tKind === 'b') {
+      const fp = state.savingsPots.find(p => p.id === fId);
+      const tb = state.budgets.find(b => b.id === tId);
+      await sb.from('savings_pots').update({ balance: Number(fp.balance) - amount }).eq('id', fId);
+      await sb.from('budgets').update({ balance: Number(tb.balance) + amount }).eq('id', tId);
+      await sb.from('transactions').insert({
+        workspace_id: wsId, type: 'savings_out', amount, budget_id: tId, savings_pot_id: fId, note: note || null, date
+      });
+    } else {
+      const fp = state.savingsPots.find(p => p.id === fId);
+      const tp = state.savingsPots.find(p => p.id === tId);
+      await sb.from('savings_pots').update({ balance: Number(fp.balance) - amount }).eq('id', fId);
+      await sb.from('savings_pots').update({ balance: Number(tp.balance) + amount }).eq('id', tId);
+    }
+    toast('Transfert effectué');
+  }
+
+  closeModal();
+  await loadAllData();
+}
+
+/* =====================================================================
+   DÉTAIL & GESTION D'UN BUDGET (JAUGE, €/JOUR, STATS, HISTORIQUE)
+   ===================================================================== */
+function openBudgetDetail(budgetId) {
+  const b = state.budgets.find(x => x.id === budgetId);
+  if (!b) return;
+  const cycle = getCycleRange(state.workspace.payday, 0);
+  const bal = Number(b.balance);
+  const perDay = bal > 0 ? bal / cycle.daysLeft : 0;
+
+  const cycleTx = state.transactions.filter(t =>
+    t.date >= cycle.startISO && t.date <= cycle.endISO &&
+    (t.budget_id === budgetId || t.to_budget_id === budgetId)
+  );
+  const spentCycle = cycleTx
+    .filter(t => t.type === 'expense' && t.budget_id === budgetId)
+    .reduce((s, t) => s + Number(t.amount), 0);
+
+  // Référence pour la jauge : objectif mensuel défini OU (solde actuel + dépensé sur le cycle)
+  const refCap = Number(b.monthly_target) > 0 ? Number(b.monthly_target) : Math.max(1, bal + spentCycle);
+  const remainPct = Math.min(100, Math.max(0, Math.round((bal / refCap) * 100)));
+  const timeLeftPct = Math.round((cycle.daysLeft / cycle.totalDays) * 100);
+
+  const recentTx = state.transactions
+    .filter(t => t.budget_id === budgetId || t.to_budget_id === budgetId)
+    .slice(0, 20);
+
+  const txHtml = recentTx.map(t => {
+    let sign = '-';
+    let title = t.category_name || 'Dépense';
+    if (t.type === 'income' || t.type === 'savings_out' || (t.type === 'transfer' && t.to_budget_id === budgetId)) {
+      sign = '+';
+      if (t.type === 'transfer') title = 'Transfert reçu';
+      if (t.type === 'savings_out') title = 'Retrait épargne';
+    } else if (t.type === 'transfer') {
+      title = 'Transfert envoyé';
+    } else if (t.type === 'savings_in') {
+      title = 'Vers épargne';
+    }
+    return `
+      <div class="flex items-center justify-between py-2 border-b last:border-0 text-sm" style="border-color: var(--border);">
+        <div class="min-w-0 pr-2">
+          <div class="font-medium truncate">
+            ${esc(title)}
+            ${t.tag_badge ? `<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded card-soft muted">${esc(t.tag_badge)}</span>` : ''}
+          </div>
+          <div class="text-[11px] muted">${t.date}${t.note ? ' • ' + esc(t.note) : ''}</div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="font-semibold ${sign === '+' ? 'text-emerald-700' : ''}">${sign}${fmtMoney(t.amount)}</span>
+          <button onclick="deleteTransaction('${t.id}','${budgetId}')" class="text-xs muted px-1">🗑️</button>
+        </div>
+      </div>`;
+  }).join('');
+
+  openModal(`
+    <div class="flex items-center justify-between mb-3">
+      <div class="flex items-center gap-2">
+        <span class="w-9 h-9 rounded-xl flex items-center justify-center text-lg" style="background:${colorHex(b.color_key)}; color:#FAF7F2;">${esc(b.icon)}</span>
+        <div>
+          <h3 class="font-bold text-lg leading-tight">${esc(b.name)}</h3>
+          <div class="text-xs muted">${cycle.label}</div>
+        </div>
+      </div>
+      <div class="flex gap-1.5">
+        <button onclick="openBudgetForm('${b.id}')" class="px-2.5 py-1.5 rounded-xl card-soft text-xs font-medium">Modifier</button>
+        <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2.5 mb-4">
+      <div class="card-soft rounded-2xl p-3">
+        <div class="text-[11px] muted">Solde réel</div>
+        <div class="text-xl font-bold mt-0.5">${fmtMoney(bal)}</div>
+      </div>
+      <div class="card-soft rounded-2xl p-3">
+        <div class="text-[11px] muted">Disponible / jour (${cycle.daysLeft} j)</div>
+        <div class="text-xl font-bold mt-0.5 accent-text">${fmtMoney(perDay)}</div>
+      </div>
+    </div>
+
+    <div class="mb-4">
+      <div class="flex justify-between text-xs mb-1">
+        <span class="muted">Jauge disponible (${remainPct}%)</span>
+        <span class="muted">Dépensé ce cycle : <strong>${fmtMoney(spentCycle)}</strong></span>
+      </div>
+      <div class="relative h-3.5 rounded-full card-soft overflow-hidden">
+        <div class="h-full rounded-full transition-all" style="width:${remainPct}%; background:${colorHex(b.color_key)};"></div>
+        <div title="Temps restant dans le cycle" class="absolute top-0 bottom-0 w-0.5 bg-black/40" style="left:${timeLeftPct}%;"></div>
+      </div>
+      <div class="text-[10px] muted mt-1">Le petit trait indique la part de temps restante avant la prochaine paie (${timeLeftPct}%).</div>
+    </div>
+
+    <div class="flex gap-2 mb-4">
+      <button onclick="openQuickAddModal('expense','${b.id}')" class="flex-1 py-2.5 rounded-xl text-xs font-semibold accent-bg">+ Dépense</button>
+      <button onclick="openQuickAddModal('transfer','${b.id}')" class="flex-1 py-2.5 rounded-xl text-xs font-semibold card-soft">⇄ Transférer</button>
+    </div>
+
+    <div class="mb-4">
+      <div class="text-xs font-bold uppercase tracking-wider muted mb-2">Répartition sur ce cycle</div>
+      <div class="h-40 flex items-center justify-center">
+        <canvas id="budgetMiniChart"></canvas>
+      </div>
+    </div>
+
+    <div>
+      <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Dernières opérations</div>
+      <div>${txHtml || '<div class="text-xs muted py-3 text-center">Aucune opération sur ce budget.</div>'}</div>
+    </div>
+  `);
+
+  // Mini graphique par étiquette pour ce budget
+  const byCat = {};
+  cycleTx.filter(t => t.type === 'expense' && t.budget_id === budgetId).forEach(t => {
+    const k = t.category_name || 'Autre';
+    byCat[k] = (byCat[k] || 0) + Number(t.amount);
+  });
+  const labels = Object.keys(byCat);
+  if (labels.length > 0) {
+    const ctx = document.getElementById('budgetMiniChart');
+    state.charts.push(new Chart(ctx, {
+      type: 'doughnut',
+      data: {
+        labels,
+        datasets: [{ data: Object.values(byCat), backgroundColor: PALETTE.map(p => p.hex), borderWidth: 0 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { boxWidth: 10, font: { size: 11 } } } } }
+    }));
+  } else {
+    document.getElementById('budgetMiniChart').parentElement.innerHTML = '<div class="text-xs muted">Pas encore de dépense sur ce cycle.</div>';
+  }
+}
+
+async function deleteTransaction(txId, reopenBudgetId = null) {
+  if (!confirm('Supprimer cette opération et ajuster le solde ?')) return;
+  const t = state.transactions.find(x => x.id === txId);
+  if (!t) return;
+  const amt = Number(t.amount);
+
+  if (t.type === 'expense' && t.budget_id) {
+    const b = state.budgets.find(x => x.id === t.budget_id);
+    if (b) await sb.from('budgets').update({ balance: Number(b.balance) + amt }).eq('id', b.id);
+  } else if (t.type === 'income' && t.budget_id) {
+    const b = state.budgets.find(x => x.id === t.budget_id);
+    if (b) await sb.from('budgets').update({ balance: Number(b.balance) - amt }).eq('id', b.id);
+  } else if (t.type === 'transfer' && t.budget_id && t.to_budget_id) {
+    const fb = state.budgets.find(x => x.id === t.budget_id);
+    const tb = state.budgets.find(x => x.id === t.to_budget_id);
+    if (fb) await sb.from('budgets').update({ balance: Number(fb.balance) + amt }).eq('id', fb.id);
+    if (tb) await sb.from('budgets').update({ balance: Number(tb.balance) - amt }).eq('id', tb.id);
+  } else if (t.type === 'savings_in') {
+    const b = state.budgets.find(x => x.id === t.budget_id);
+    const p = state.savingsPots.find(x => x.id === t.savings_pot_id);
+    if (b) await sb.from('budgets').update({ balance: Number(b.balance) + amt }).eq('id', b.id);
+    if (p) await sb.from('savings_pots').update({ balance: Number(p.balance) - amt }).eq('id', p.id);
+  } else if (t.type === 'savings_out') {
+    const b = state.budgets.find(x => x.id === t.budget_id);
+    const p = state.savingsPots.find(x => x.id === t.savings_pot_id);
+    if (b) await sb.from('budgets').update({ balance: Number(b.balance) - amt }).eq('id', b.id);
+    if (p) await sb.from('savings_pots').update({ balance: Number(p.balance) + amt }).eq('id', p.id);
+  }
+
+  await sb.from('transactions').delete().eq('id', txId);
+  await loadAllData();
+  toast('Opération supprimée');
+  if (reopenBudgetId) openBudgetDetail(reopenBudgetId);
+}
+
+function openBudgetForm(budgetId = null) {
+  const b = budgetId ? state.budgets.find(x => x.id === budgetId) : null;
+  const selectedColor = b ? b.color_key : 'terracotta';
+  const selectedIcon = b ? b.icon : '🍂';
+
+  const colorBtns = PALETTE.map(p => `
+    <button type="button" onclick="selectFormColor('${p.key}')" data-ckey="${p.key}" class="color-opt flex items-center gap-2 p-2 rounded-xl border text-left text-xs ${p.key === selectedColor ? 'ring-2 ring-offset-1' : ''}" style="border-color: var(--border);">
+      <span class="w-5 h-5 rounded-full shrink-0" style="background:${p.hex};"></span>
+      <span class="truncate">${p.name}</span>
+    </button>`).join('');
+
+  const iconBtns = ICONS.map(ic => `
+    <button type="button" onclick="document.getElementById('bfIcon').value='${ic}'" class="w-9 h-9 rounded-lg card-soft text-lg">${ic}</button>
+  `).join('');
+
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">${b ? 'Modifier le budget' : 'Nouveau budget'}</h3>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+    <form onsubmit="saveBudget(event,'${budgetId || ''}')" class="space-y-3">
+      <input type="hidden" id="bfColor" value="${selectedColor}" />
+      <div class="grid grid-cols-4 gap-2">
+        <div>
+          <label class="text-xs muted">Icône</label>
+          <input id="bfIcon" type="text" value="${esc(selectedIcon)}" class="input-field mt-1 text-center text-xl" />
+        </div>
+        <div class="col-span-3">
+          <label class="text-xs muted">Nom du budget</label>
+          <input id="bfName" type="text" required value="${b ? esc(b.name) : ''}" class="input-field mt-1" placeholder="Ex : Plaisirs, Revolut..." />
+        </div>
+      </div>
+      <div class="flex gap-1.5 overflow-x-auto no-scrollbar py-1">${iconBtns}</div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="text-xs muted">Solde actuel (€)</label>
+          <input id="bfBalance" type="number" step="0.01" inputmode="decimal" value="${b ? b.balance : 0}" class="input-field mt-1" />
+        </div>
+        <div>
+          <label class="text-xs muted">Repère mensuel (jauge)</label>
+          <input id="bfTarget" type="number" step="0.01" inputmode="decimal" value="${b ? b.monthly_target : 0}" class="input-field mt-1" placeholder="Optionnel" />
+        </div>
+      </div>
+
+      <label class="flex items-center gap-2 text-xs pt-1">
+        <input id="bfDefaultIncome" type="checkbox" ${b && b.is_default_income ? 'checked' : ''} class="w-4 h-4" />
+        <span>Budget principal qui reçoit la paie (type « Le Reste »)</span>
+      </label>
+
+      <div>
+        <label class="text-xs muted font-medium block mb-1.5">Couleur automnale</label>
+        <div class="grid grid-cols-2 gap-1.5">${colorBtns}</div>
+      </div>
+
+      <div class="flex gap-2 pt-2">
+        ${b ? `<button type="button" onclick="deleteBudget('${b.id}')" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer</button>` : ''}
+        <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">${b ? 'Enregistrer' : 'Créer'}</button>
+      </div>
+    </form>
+  `);
+}
+
+function selectFormColor(key) {
+  document.getElementById('bfColor').value = key;
+  document.querySelectorAll('.color-opt').forEach(el => {
+    el.classList.toggle('ring-2', el.dataset.ckey === key);
+  });
+}
+
+async function saveBudget(e, budgetId) {
+  e.preventDefault();
+  const payload = {
+    workspace_id: state.workspace.id,
+    name: document.getElementById('bfName').value.trim(),
+    icon: document.getElementById('bfIcon').value.trim() || '🍂',
+    color_key: document.getElementById('bfColor').value,
+    balance: Number(document.getElementById('bfBalance').value || 0),
+    monthly_target: Number(document.getElementById('bfTarget').value || 0),
+    is_default_income: document.getElementById('bfDefaultIncome').checked
+  };
+
+  if (payload.is_default_income) {
+    await sb.from('budgets').update({ is_default_income: false }).eq('workspace_id', state.workspace.id);
+  }
+
+  if (budgetId) {
+    await sb.from('budgets').update(payload).eq('id', budgetId);
+  } else {
+    payload.sort_order = state.budgets.length;
+    await sb.from('budgets').insert(payload);
+  }
+  closeModal();
+  await loadAllData();
+  toast('Budget enregistré');
+}
+
+async function deleteBudget(id) {
+  if (!confirm('Supprimer ce carré de budget ?')) return;
+  await sb.from('budgets').delete().eq('id', id);
+  closeModal();
+  await loadAllData();
+  toast('Budget supprimé');
+}
+
+/* =====================================================================
+   ÉPARGNE : OBJECTIF ANNUEL, CAGNOTTES & GRAPHIQUE D'ÉVOLUTION
+   ===================================================================== */
+function openSavingsDetail() {
+  const year = new Date().getFullYear();
+  const potsHtml = state.savingsPots.map(p => {
+    const pct = Number(p.target) > 0 ? Math.min(100, Math.round((Number(p.balance)/Number(p.target))*100)) : 0;
+    return `
+      <div class="card-soft rounded-2xl p-3 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <div class="font-semibold text-sm">${esc(p.icon)} ${esc(p.name)}</div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold">${fmtMoney(p.balance)}</span>
+            <button onclick="openSavingsPotForm('${p.id}')" class="text-xs muted">✏️</button>
+          </div>
+        </div>
+        ${Number(p.target) > 0 ? `
+          <div class="h-2 rounded-full bg-black/10 overflow-hidden">
+            <div class="h-full rounded-full" style="width:${pct}%; background:${colorHex(p.color_key)};"></div>
+          </div>
+          <div class="text-[11px] muted flex justify-between">
+            <span>Objectif : ${fmtMoney(p.target)}</span>
+            <span>${pct}%</span>
+          </div>` : ''}
+      </div>`;
+  }).join('');
+
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">Mon Épargne</h3>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+
+    <div class="card-soft rounded-2xl p-3.5 mb-4">
+      <label class="text-xs muted font-medium">Objectif annuel ${year} (€)</label>
+      <div class="flex gap-2 mt-1">
+        <input id="svGoalInput" type="number" step="50" inputmode="decimal" value="${state.workspace.annual_savings_goal}" class="input-field text-sm" />
+        <button onclick="saveAnnualGoal()" class="px-4 rounded-xl text-xs font-semibold accent-bg">OK</button>
+      </div>
+    </div>
+
+    <div class="mb-4">
+      <div class="text-xs font-bold uppercase tracking-wider muted mb-2">Évolution nette par mois (${year})</div>
+      <div class="h-44"><canvas id="savingsChart"></canvas></div>
+    </div>
+
+    <div class="flex items-center justify-between mb-2">
+      <div class="text-xs font-bold uppercase tracking-wider muted">Mes cagnottes</div>
+      <div class="flex gap-1.5">
+        <button onclick="openQuickAddModal('transfer')" class="text-xs px-2.5 py-1 rounded-lg card-soft">⇄ Transférer</button>
+        <button onclick="openSavingsPotForm()" class="text-xs px-2.5 py-1 rounded-lg accent-bg">+ Cagnotte</button>
+      </div>
+    </div>
+    <div class="space-y-2">${potsHtml || '<div class="text-xs muted text-center py-3">Crée ta première cagnotte (Voyage, Gros achat...).</div>'}</div>
+  `);
+
+  // Graphique des mouvements nets d'épargne sur les 12 mois de l'année
+  const months = ['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Aoû','Sep','Oct','Nov','Déc'];
+  const netByMonth = new Array(12).fill(0);
+  state.transactions.forEach(t => {
+    if (t.date.startsWith(String(year)) && (t.type === 'savings_in' || t.type === 'savings_out')) {
+      const mIdx = Number(t.date.slice(5, 7)) - 1;
+      netByMonth[mIdx] += (t.type === 'savings_in' ? Number(t.amount) : -Number(t.amount));
+    }
+  });
+
+  state.charts.push(new Chart(document.getElementById('savingsChart'), {
+    type: 'bar',
+    data: {
+      labels: months,
+      datasets: [{
+        label: 'Net épargné (€)',
+        data: netByMonth,
+        backgroundColor: netByMonth.map(v => v >= 0 ? '#4F6D61' : '#B56E58'),
+        borderRadius: 6
+      }]
+    },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+  }));
+}
+
+async function saveAnnualGoal() {
+  const val = Number(document.getElementById('svGoalInput').value || 0);
+  await sb.from('workspaces').update({ annual_savings_goal: val }).eq('id', state.workspace.id);
+  state.workspace.annual_savings_goal = val;
+  renderAll();
+  toast('Objectif annuel mis à jour');
+}
+
+function openSavingsPotForm(potId = null) {
+  const p = potId ? state.savingsPots.find(x => x.id === potId) : null;
+  const selColor = p ? p.color_key : 'sapin';
+  const colorOpts = PALETTE.map(c => `<option value="${c.key}" ${c.key===selColor?'selected':''}>${c.name}</option>`).join('');
+
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">${p ? 'Modifier la cagnotte' : 'Nouvelle cagnotte'}</h3>
+      <button onclick="openSavingsDetail()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+    <form onsubmit="saveSavingsPot(event,'${potId||''}')" class="space-y-3">
+      <div class="grid grid-cols-4 gap-2">
+        <div>
+          <label class="text-xs muted">Icône</label>
+          <input id="spIcon" value="${p ? esc(p.icon) : '🌱'}" class="input-field mt-1 text-center text-xl" />
+        </div>
+        <div class="col-span-3">
+          <label class="text-xs muted">Nom</label>
+          <input id="spName" required value="${p ? esc(p.name) : ''}" class="input-field mt-1" placeholder="Ex : Voyage, Gros achat..." />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-xs muted">Solde actuel (€)</label>
+          <input id="spBal" type="number" step="0.01" inputmode="decimal" value="${p ? p.balance : 0}" class="input-field mt-1" />
+        </div>
+        <div>
+          <label class="text-xs muted">Objectif (€, optionnel)</label>
+          <input id="spTarget" type="number" step="0.01" inputmode="decimal" value="${p ? p.target : 0}" class="input-field mt-1" />
+        </div>
+      </div>
+      <div>
+        <label class="text-xs muted">Couleur</label>
+        <select id="spColor" class="input-field mt-1">${colorOpts}</select>
+      </div>
+      <div class="flex gap-2 pt-2">
+        ${p ? `<button type="button" onclick="deleteSavingsPot('${p.id}')" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer</button>` : ''}
+        <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">Enregistrer</button>
+      </div>
+    </form>
+  `);
+}
+
+async function saveSavingsPot(e, potId) {
+  e.preventDefault();
+  const payload = {
+    workspace_id: state.workspace.id,
+    name: document.getElementById('spName').value.trim(),
+    icon: document.getElementById('spIcon').value.trim() || '🌱',
+    color_key: document.getElementById('spColor').value,
+    balance: Number(document.getElementById('spBal').value || 0),
+    target: Number(document.getElementById('spTarget').value || 0)
+  };
+  if (potId) await sb.from('savings_pots').update(payload).eq('id', potId);
+  else await sb.from('savings_pots').insert(payload);
+  await loadAllData();
+  openSavingsDetail();
+  toast('Cagnotte enregistrée');
+}
+
+async function deleteSavingsPot(id) {
+  if (!confirm('Supprimer cette cagnotte ?')) return;
+  await sb.from('savings_pots').delete().eq('id', id);
+  await loadAllData();
+  openSavingsDetail();
+}
+
+/* =====================================================================
+   DETTES (ON ME DOIT / JE DOIS / ENVERS MOI-MÊME)
+   ===================================================================== */
+function openDebtForm() {
+  const potOpts = `<option value="">Aucune cagnotte liée</option>` +
+    state.savingsPots.map(p => `<option value="${p.id}">${esc(p.icon)} ${esc(p.name)}</option>`).join('');
+
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">Nouvelle dette</h3>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+    <form onsubmit="saveDebt(event)" class="space-y-3">
+      <div>
+        <label class="text-xs muted">Type</label>
+        <select id="dfKind" onchange="document.getElementById('dfPotWrap').classList.toggle('hidden', this.value!=='to_myself')" class="input-field mt-1">
+          <option value="owed_to_me">↙ On me doit</option>
+          <option value="i_owe">↗ Je dois à quelqu'un</option>
+          <option value="to_myself">🔁 Dette envers moi-même (emprunt épargne)</option>
+        </select>
+      </div>
+      <div>
+        <label class="text-xs muted">Personne ou motif</label>
+        <input id="dfLabel" required class="input-field mt-1" placeholder="Ex : Remboursement CAF, Alex..." />
+      </div>
+      <div>
+        <label class="text-xs muted">Montant (€)</label>
+        <input id="dfAmount" type="number" step="0.01" min="0.01" inputmode="decimal" required class="input-field mt-1" />
+      </div>
+      <div id="dfPotWrap" class="hidden">
+        <label class="text-xs muted">Cagnotte d'épargne à rembourser</label>
+        <select id="dfPot" class="input-field mt-1">${potOpts}</select>
+      </div>
+      <div>
+        <label class="text-xs muted">Note (optionnel)</label>
+        <input id="dfNote" class="input-field mt-1" placeholder="Ex : 50 €/mois" />
+      </div>
+      <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Ajouter la dette</button>
+    </form>
+  `);
+}
+
+async function saveDebt(e) {
+  e.preventDefault();
+  const kind = document.getElementById('dfKind').value;
+  const amount = Number(document.getElementById('dfAmount').value);
+  await sb.from('debts').insert({
+    workspace_id: state.workspace.id,
+    kind,
+    label: document.getElementById('dfLabel').value.trim(),
+    initial_amount: amount,
+    remaining_amount: amount,
+    savings_pot_id: kind === 'to_myself' ? (document.getElementById('dfPot').value || null) : null,
+    note: document.getElementById('dfNote').value.trim() || null
+  });
+  closeModal();
+  await loadAllData();
+  toast('Dette ajoutée (hors solde)');
+}
+
+function openDebtActionModal(debtId) {
+  const d = state.debts.find(x => x.id === debtId);
+  if (!d) return;
+  const budgetOpts = `<option value="">Ne pas toucher mes budgets</option>` +
+    state.budgets.map(b => `<option value="${b.id}">${esc(b.icon)} ${esc(b.name)}</option>`).join('');
+  const labelImpact = d.kind === 'owed_to_me' ? 'Créditer sur le budget :' : 'Débiter depuis le budget :';
+
+  openModal(`
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-lg">${esc(d.label)}</h3>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+    <p class="text-sm muted mb-4">Restant : <strong>${fmtMoney(d.remaining_amount)}</strong> / ${fmtMoney(d.initial_amount)}</p>
+
+    <form onsubmit="repayDebt(event,'${d.id}')" class="space-y-3">
+      <div>
+        <label class="text-xs muted">Montant remboursé (€)</label>
+        <input id="drAmount" type="number" step="0.01" min="0.01" max="${d.remaining_amount}" inputmode="decimal" value="${d.remaining_amount}" required class="input-field mt-1" />
+      </div>
+      <div>
+        <label class="text-xs muted">${labelImpact}</label>
+        <select id="drBudget" class="input-field mt-1">${budgetOpts}</select>
+      </div>
+      ${d.kind === 'to_myself' && d.savings_pot_id ? '<p class="text-xs muted">La somme sera aussi automatiquement recréditée sur ta cagnotte d\'épargne liée.</p>' : ''}
+      <div class="flex gap-2 pt-2">
+        <button type="button" onclick="deleteDebt('${d.id}')" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer</button>
+        <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">Valider le remboursement</button>
+      </div>
+    </form>
+  `);
+}
+
+async function repayDebt(e, debtId) {
+  e.preventDefault();
+  const d = state.debts.find(x => x.id === debtId);
+  const amt = Number(document.getElementById('drAmount').value);
+  const budgetId = document.getElementById('drBudget').value;
+  const today = toLocalISO(new Date());
+  const wsId = state.workspace.id;
+
+  const newRem = Math.max(0, Math.round((Number(d.remaining_amount) - amt) * 100) / 100);
+  await sb.from('debts').update({ remaining_amount: newRem, is_settled: newRem <= 0 }).eq('id', d.id);
+
+  if (budgetId) {
+    const b = state.budgets.find(x => x.id === budgetId);
+    if (d.kind === 'owed_to_me') {
+      await sb.from('budgets').update({ balance: Number(b.balance) + amt }).eq('id', b.id);
+      await sb.from('transactions').insert({ workspace_id: wsId, type: 'income', amount: amt, budget_id: b.id, category_name: 'Remboursement', note: d.label, date: today });
+    } else if (d.kind === 'i_owe') {
+      await sb.from('budgets').update({ balance: Number(b.balance) - amt }).eq('id', b.id);
+      await sb.from('transactions').insert({ workspace_id: wsId, type: 'expense', amount: amt, budget_id: b.id, category_name: 'Remboursement dette', note: d.label, date: today });
+    } else if (d.kind === 'to_myself') {
+      await sb.from('budgets').update({ balance: Number(b.balance) - amt }).eq('id', b.id);
+      if (d.savings_pot_id) {
+        const p = state.savingsPots.find(x => x.id === d.savings_pot_id);
+        if (p) await sb.from('savings_pots').update({ balance: Number(p.balance) + amt }).eq('id', p.id);
+      }
+      await sb.from('transactions').insert({ workspace_id: wsId, type: 'savings_in', amount: amt, budget_id: b.id, savings_pot_id: d.savings_pot_id || null, note: 'Remboursement : ' + d.label, date: today });
+    }
+  } else if (d.kind === 'to_myself' && d.savings_pot_id) {
+    const p = state.savingsPots.find(x => x.id === d.savings_pot_id);
+    if (p) await sb.from('savings_pots').update({ balance: Number(p.balance) + amt }).eq('id', p.id);
+  }
+
+  closeModal();
+  await loadAllData();
+  toast(newRem <= 0 ? 'Dette soldée !' : 'Remboursement enregistré');
+}
+
+async function deleteDebt(id) {
+  if (!confirm('Supprimer cette dette ?')) return;
+  await sb.from('debts').delete().eq('id', id);
+  closeModal();
+  await loadAllData();
+}
+
+/* =====================================================================
+   PAIEMENTS PLANIFIÉS (VALIDATION AUTO EN 1 CLIC + MANUELS RÉSERVÉS)
+   ===================================================================== */
+function openScheduledModal() {
+  const cycle = getCycleRange(state.workspace.payday, 0);
+  const dueNow = state.scheduled.filter(p => p.next_due_date <= cycle.endISO);
+  const later = state.scheduled.filter(p => p.next_due_date > cycle.endISO);
+  const autoDueCount = dueNow.filter(p => !p.is_manual).length;
+  const reservedSum = dueNow.filter(p => p.is_manual && p.type !== 'income').reduce((s, p) => s + Number(p.amount), 0);
+
+  const freqLabel = p => {
+    if (p.frequency === 'monthly') return 'Mensuel';
+    if (p.frequency === 'annual') return 'Annuel';
+    if (p.frequency === 'once') return 'Ponctuel';
+    return `Limité (${p.completed_occurrences}/${p.total_occurrences})`;
+  };
+
+  const renderItem = (p, isDue) => {
+    const b = state.budgets.find(x => x.id === p.budget_id);
+    const sign = p.type === 'income' ? '+' : '-';
+    return `
+      <div class="flex items-center justify-between py-2.5 border-b last:border-0" style="border-color: var(--border);">
+        <div class="min-w-0 pr-2">
+          <div class="text-sm font-medium flex items-center gap-1.5 flex-wrap">
+            <span class="truncate">${esc(p.title)}</span>
+            ${p.is_manual ? '<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold" style="background:#B56E58; color:#FAF7F2;">Manuel</span>' : ''}
+            ${p.type === 'self_debt' ? '<span class="text-[10px] px-1.5 py-0.5 rounded card-soft muted">🔁 Épargne</span>' : ''}
+          </div>
+          <div class="text-[11px] muted">${p.next_due_date} • ${freqLabel(p)}${b ? ' • ' + esc(b.name) : ''}</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="text-sm font-bold ${p.type==='income' ? 'text-emerald-700' : ''}">${sign}${fmtMoney(p.amount)}</span>
+          ${isDue ? `<button onclick="validateScheduled('${p.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold accent-bg">✓</button>` : ''}
+          <button onclick="deleteScheduled('${p.id}')" class="text-xs muted px-1">🗑️</button>
+        </div>
+      </div>`;
+  };
+
+  openModal(`
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-lg">Paiements planifiés</h3>
+      <div class="flex gap-1.5">
+        <button onclick="openScheduledForm()" class="px-3 py-1.5 rounded-xl text-xs font-semibold accent-bg">+ Ajouter</button>
+        <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+      </div>
+    </div>
+
+    ${reservedSum > 0 ? `<div class="card-soft rounded-xl px-3 py-2 text-xs mb-3 flex justify-between"><span class="muted">Réservé (manuels en attente)</span><strong>${fmtMoney(reservedSum)}</strong></div>` : ''}
+
+    ${autoDueCount > 0 ? `
+      <button onclick="validateAllAutoScheduled()" class="w-full py-2.5 rounded-xl text-xs font-semibold accent-bg mb-3">
+        ✓ Tout valider pour ce cycle (${autoDueCount} prélèvement${autoDueCount>1?'s':''} auto)
+      </button>` : ''}
+
+    <div class="text-xs font-bold uppercase tracking-wider muted mb-1">À passer sur ce cycle</div>
+    <div class="mb-4">${dueNow.map(p => renderItem(p, true)).join('') || '<div class="text-xs muted py-3 text-center">Tout est à jour pour ce cycle ✨</div>'}</div>
+
+    ${later.length > 0 ? `
+      <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Prochains cycles</div>
+      <div>${later.map(p => renderItem(p, false)).join('')}</div>` : ''}
+  `);
+}
+
+function openScheduledForm() {
+  const budgetOpts = state.budgets.map(b => `<option value="${b.id}">${esc(b.icon)} ${esc(b.name)}</option>`).join('');
+  const selfDebts = state.debts.filter(d => d.kind === 'to_myself' && !d.is_settled);
+  const debtOpts = `<option value="">Aucune</option>` + selfDebts.map(d => `<option value="${d.id}">${esc(d.label)} (${fmtMoney(d.remaining_amount)})</option>`).join('');
+
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">Nouveau paiement planifié</h3>
+      <button onclick="openScheduledModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+    <form onsubmit="saveScheduled(event)" class="space-y-3">
+      <div>
+        <label class="text-xs muted">Libellé</label>
+        <input id="sfTitle" required class="input-field mt-1" placeholder="Ex : Loyer, YouTube amis, Assurance..." />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-xs muted">Type</label>
+          <select id="sfType" onchange="document.getElementById('sfDebtWrap').classList.toggle('hidden', this.value!=='self_debt')" class="input-field mt-1 text-sm">
+            <option value="expense">Dépense</option>
+            <option value="income">Revenu (Salaire...)</option>
+            <option value="self_debt">Remboursement épargne</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs muted">Montant (€)</label>
+          <input id="sfAmount" type="number" step="0.01" min="0.01" inputmode="decimal" required class="input-field mt-1" />
+        </div>
+      </div>
+
+      <div id="sfDebtWrap" class="hidden">
+        <label class="text-xs muted">Dette envers moi-même liée</label>
+        <select id="sfDebt" class="input-field mt-1 text-sm">${debtOpts}</select>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-xs muted">Fréquence</label>
+          <select id="sfFreq" onchange="document.getElementById('sfOccWrap').classList.toggle('hidden', this.value!=='limited')" class="input-field mt-1 text-sm">
+            <option value="monthly">Tous les mois</option>
+            <option value="limited">Récurrence limitée</option>
+            <option value="annual">Annuel</option>
+            <option value="once">Ponctuel</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs muted">Prochaine date</label>
+          <input id="sfDate" type="date" value="${toLocalISO(new Date())}" required class="input-field mt-1 text-sm" />
+        </div>
+      </div>
+
+      <div id="sfOccWrap" class="hidden">
+        <label class="text-xs muted">Nombre total de paiements (ex : 4 pour un 4x)</label>
+        <input id="sfOcc" type="number" min="1" value="4" class="input-field mt-1" />
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-xs muted">Budget concerné</label>
+          <select id="sfBudget" class="input-field mt-1 text-sm">${budgetOpts}</select>
+        </div>
+        <div>
+          <label class="text-xs muted">Étiquette</label>
+          <input id="sfCat" class="input-field mt-1 text-sm" placeholder="Ex : Logement" />
+        </div>
+      </div>
+
+      <label class="flex items-center gap-2 text-xs pt-1">
+        <input id="sfManual" type="checkbox" class="w-4 h-4" />
+        <span><strong>Paiement manuel</strong> (virement à faire moi-même, ne passe pas dans « Tout valider »)</span>
+      </label>
+
+      <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Enregistrer</button>
+    </form>
+  `);
+}
+
+async function saveScheduled(e) {
+  e.preventDefault();
+  const nextDate = document.getElementById('sfDate').value;
+  const freq = document.getElementById('sfFreq').value;
+  const type = document.getElementById('sfType').value;
+
+  await sb.from('scheduled_payments').insert({
+    workspace_id: state.workspace.id,
+    title: document.getElementById('sfTitle').value.trim(),
+    type,
+    amount: Number(document.getElementById('sfAmount').value),
+    budget_id: document.getElementById('sfBudget').value || null,
+    category_name: document.getElementById('sfCat').value.trim() || (type === 'income' ? 'Salaire' : 'Charges fixes'),
+    frequency: freq,
+    day_of_month: Number(nextDate.slice(8, 10)),
+    next_due_date: nextDate,
+    total_occurrences: freq === 'limited' ? Number(document.getElementById('sfOcc').value || 1) : null,
+    is_manual: document.getElementById('sfManual').checked,
+    debt_id: type === 'self_debt' ? (document.getElementById('sfDebt').value || null) : null
+  });
+  await loadAllData();
+  openScheduledModal();
+  toast('Paiement planifié ajouté');
+}
+
+async function executeSingleScheduled(p) {
+  const wsId = state.workspace.id;
+  const amt = Number(p.amount);
+  const today = toLocalISO(new Date());
+  const b = state.budgets.find(x => x.id === p.budget_id) || state.budgets[0];
+
+  if (p.type === 'income' && b) {
+    b.balance = Number(b.balance) + amt;
+    await sb.from('budgets').update({ balance: b.balance }).eq('id', b.id);
+    await sb.from('transactions').insert({ workspace_id: wsId, type: 'income', amount: amt, budget_id: b.id, category_name: p.category_name || 'Salaire', note: p.title, date: today });
+  } else if (p.type === 'expense' && b) {
+    b.balance = Number(b.balance) - amt;
+    await sb.from('budgets').update({ balance: b.balance }).eq('id', b.id);
+    await sb.from('transactions').insert({ workspace_id: wsId, type: 'expense', amount: amt, budget_id: b.id, category_name: p.category_name || 'Charges fixes', note: p.title, date: today });
+  } else if (p.type === 'self_debt' && b) {
+    b.balance = Number(b.balance) - amt;
+    await sb.from('budgets').update({ balance: b.balance }).eq('id', b.id);
+    const debt = state.debts.find(d => d.id === p.debt_id);
+    let potId = debt ? debt.savings_pot_id : null;
+    if (potId) {
+      const pot = state.savingsPots.find(x => x.id === potId);
+      if (pot) {
+        pot.balance = Number(pot.balance) + amt;
+        await sb.from('savings_pots').update({ balance: pot.balance }).eq('id', pot.id);
+      }
+    }
+    if (debt) {
+      const newRem = Math.max(0, Math.round((Number(debt.remaining_amount) - amt) * 100) / 100);
+      debt.remaining_amount = newRem;
+      await sb.from('debts').update({ remaining_amount: newRem, is_settled: newRem <= 0 }).eq('id', debt.id);
+    }
+    await sb.from('transactions').insert({ workspace_id: wsId, type: 'savings_in', amount: amt, budget_id: b.id, savings_pot_id: potId, note: p.title, date: today });
+  }
+
+  // Calcul prochaine échéance
+  const completed = (p.completed_occurrences || 0) + 1;
+  let isActive = true;
+  let nextDate = parseISO(p.next_due_date);
+
+  if (p.frequency === 'once') {
+    isActive = false;
+  } else if (p.frequency === 'limited') {
+    if (completed >= (p.total_occurrences || 1)) isActive = false;
+    else nextDate = clampedDate(nextDate.getFullYear(), nextDate.getMonth() + 1, p.day_of_month);
+  } else if (p.frequency === 'monthly') {
+    nextDate = clampedDate(nextDate.getFullYear(), nextDate.getMonth() + 1, p.day_of_month);
+  } else if (p.frequency === 'annual') {
+    nextDate = clampedDate(nextDate.getFullYear() + 1, nextDate.getMonth(), p.day_of_month);
+  }
+
+  // Si dette envers soi-même totalement soldée, on arrête la récurrence
+  if (p.type === 'self_debt' && p.debt_id) {
+    const debt = state.debts.find(d => d.id === p.debt_id);
+    if (debt && debt.remaining_amount <= 0) isActive = false;
+  }
+
+  await sb.from('scheduled_payments').update({
+    completed_occurrences: completed,
+    next_due_date: toLocalISO(nextDate),
+    is_active: isActive
+  }).eq('id', p.id);
+}
+
+async function validateScheduled(id) {
+  const p = state.scheduled.find(x => x.id === id);
+  if (!p) return;
+  await executeSingleScheduled(p);
+  await loadAllData();
+  openScheduledModal();
+  toast('Paiement validé');
+}
+
+async function validateAllAutoScheduled() {
+  const dueAuto = getPendingScheduledForCycle().filter(p => !p.is_manual);
+  for (const p of dueAuto) {
+    await executeSingleScheduled(p);
+  }
+  await loadAllData();
+  openScheduledModal();
+  toast(`${dueAuto.length} paiements validés`);
+}
+
+async function deleteScheduled(id) {
+  if (!confirm('Supprimer ce paiement planifié ?')) return;
+  await sb.from('scheduled_payments').delete().eq('id', id);
+  await loadAllData();
+  openScheduledModal();
+}
+
+/* =====================================================================
+   STATISTIQUES GLOBALES (PAR ÉTIQUETTE, PAR BUDGET, MOIS PAR MOIS)
+   ===================================================================== */
+function openGlobalStatsModal(mode = 'category', offset = 0) {
+  const cycle = getCycleRange(state.workspace.payday, offset);
+  const prevCycle = getCycleRange(state.workspace.payday, offset - 1);
+
+  const expenses = state.transactions.filter(t => t.type === 'expense' && t.date >= cycle.startISO && t.date <= cycle.endISO);
+  const prevExpenses = state.transactions.filter(t => t.type === 'expense' && t.date >= prevCycle.startISO && t.date <= prevCycle.endISO);
+
+  const total = expenses.reduce((s, t) => s + Number(t.amount), 0);
+  const prevTotal = prevExpenses.reduce((s, t) => s + Number(t.amount), 0);
+  const diffPct = prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 100) : 0;
+
+  const map = {};
+  expenses.forEach(t => {
+    let key = t.category_name || 'Autre';
+    if (mode === 'budget') {
+      const b = state.budgets.find(x => x.id === t.budget_id);
+      key = b ? `${b.icon} ${b.name}` : 'Autre';
+    }
+    map[key] = (map[key] || 0) + Number(t.amount);
+  });
+  const sorted = Object.entries(map).sort((a, b) => b[1] - a[1]);
+
+  openModal(`
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-lg">Statistiques</h3>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+
+    <div class="flex items-center justify-between card-soft rounded-xl px-3 py-2 mb-3 text-xs font-medium">
+      <button onclick="openGlobalStatsModal('${mode}', ${offset - 1})" class="px-2 py-1">←</button>
+      <span>${cycle.label}</span>
+      <button onclick="openGlobalStatsModal('${mode}', ${Math.min(0, offset + 1)})" class="px-2 py-1 ${offset === 0 ? 'opacity-30' : ''}">→</button>
+    </div>
+
+    <div class="flex items-baseline justify-between mb-3">
+      <div>
+        <div class="text-xs muted">Total dépensé</div>
+        <div class="text-2xl font-bold">${fmtMoney(total)}</div>
+      </div>
+      <div class="text-right text-xs">
+        <span class="muted">vs cycle précédent</span>
+        <div class="font-bold ${diffPct > 0 ? 'text-red-500' : 'text-emerald-700'}">${diffPct > 0 ? '+' : ''}${diffPct}%</div>
+      </div>
+    </div>
+
+    <div class="flex rounded-xl p-1 card-soft mb-4 text-xs font-semibold">
+      <button onclick="openGlobalStatsModal('category', ${offset})" class="flex-1 py-1.5 rounded-lg ${mode==='category'?'accent-bg':'muted'}">Par étiquette</button>
+      <button onclick="openGlobalStatsModal('budget', ${offset})" class="flex-1 py-1.5 rounded-lg ${mode==='budget'?'accent-bg':'muted'}">Par budget</button>
+    </div>
+
+    <div class="h-44 mb-4"><canvas id="globalDonut"></canvas></div>
+
+    <div class="space-y-1.5 mb-5">
+      ${sorted.map(([k, v], i) => `
+        <div class="flex justify-between text-xs">
+          <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full" style="background:${PALETTE[i % PALETTE.length].hex};"></span>${esc(k)}</span>
+          <span class="font-semibold">${fmtMoney(v)} (${total ? Math.round(v/total*100) : 0}%)</span>
+        </div>`).join('') || '<div class="text-xs muted text-center">Aucune dépense sur ce cycle.</div>'}
+    </div>
+
+    <div class="text-xs font-bold uppercase tracking-wider muted mb-2">Comparaison des 6 derniers cycles</div>
+    <div class="h-40"><canvas id="monthlyCompareChart"></canvas></div>
+  `);
+
+  if (sorted.length > 0) {
+    state.charts.push(new Chart(document.getElementById('globalDonut'), {
+      type: 'doughnut',
+      data: {
+        labels: sorted.map(x => x[0]),
+        datasets: [{ data: sorted.map(x => x[1]), backgroundColor: PALETTE.map(p => p.hex), borderWidth: 0 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+    }));
+  }
+
+  // Comparaison des 6 derniers cycles
+  const histLabels = [];
+  const histValues = [];
+  for (let i = -5; i <= 0; i++) {
+    const c = getCycleRange(state.workspace.payday, offset + i);
+    histLabels.push(c.start.toLocaleDateString('fr-FR', { month: 'short' }));
+    const sum = state.transactions
+      .filter(t => t.type === 'expense' && t.date >= c.startISO && t.date <= c.endISO)
+      .reduce((s, t) => s + Number(t.amount), 0);
+    histValues.push(sum);
+  }
+  state.charts.push(new Chart(document.getElementById('monthlyCompareChart'), {
+    type: 'bar',
+    data: {
+      labels: histLabels,
+      datasets: [{ data: histValues, backgroundColor: state.workspace.accent_color || '#B56E58', borderRadius: 6 }]
+    },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+  }));
+}
+
+/* =====================================================================
+   ONGLET PRÉVISIONNEL (3, 6 OU 12 PROCHAINS MOIS)
+   ===================================================================== */
+function renderForecast() {
+  const container = document.getElementById('viewForecast');
+  const monthlySavingsTarget = Math.round((Number(state.workspace.annual_savings_goal || 0) / 12) * 100) / 100;
+
+  let cardsHtml = '';
+  for (let i = 1; i <= state.forecastMonths; i++) {
+    const cycle = getCycleRange(state.workspace.payday, i);
+    const ov = state.forecastOverrides.find(x => x.month_key === cycle.monthKey);
+    const salary = ov && ov.expected_salary !== null ? Number(ov.expected_salary) : Number(state.workspace.expected_salary || 0);
+    const extras = (ov && Array.isArray(ov.extra_items)) ? ov.extra_items : [];
+
+    // Calcul des paiements planifiés qui tombent dans ce cycle
+    let fixedExpenses = 0;
+    let extraIncomes = 0;
+    const lines = [];
+
+    state.scheduled.forEach(p => {
+      const amt = Number(p.amount);
+      let hits = false;
+      const due = parseISO(p.next_due_date);
+
+      if (p.frequency === 'monthly') {
+        hits = due <= cycle.end;
+      } else if (p.frequency === 'limited') {
+        const rem = (p.total_occurrences || 1) - (p.completed_occurrences || 0);
+        // Vérifie si l'une des occurrences restantes tombe dans ce cycle
+        for (let k = 0; k < rem; k++) {
+          const occDate = clampedDate(due.getFullYear(), due.getMonth() + k, p.day_of_month);
+          if (occDate >= cycle.start && occDate <= cycle.end) { hits = true; break; }
+        }
+      } else if (p.frequency === 'annual') {
+        const cand1 = clampedDate(cycle.start.getFullYear(), due.getMonth(), p.day_of_month);
+        const cand2 = clampedDate(cycle.end.getFullYear(), due.getMonth(), p.day_of_month);
+        if ((cand1 >= cycle.start && cand1 <= cycle.end) || (cand2 >= cycle.start && cand2 <= cycle.end)) hits = true;
+      } else if (p.frequency === 'once') {
+        if (due >= cycle.start && due <= cycle.end) hits = true;
+      }
+
+      if (hits) {
+        if (p.type === 'income') {
+          // Évite de compter le salaire en double si l'utilisateur a mis un paiement planifié "Salaire"
+          if (!p.title.toLowerCase().includes('salaire')) {
+            extraIncomes += amt;
+            lines.push({ label: p.title, amount: amt, type: 'income' });
+          }
+        } else {
+          fixedExpenses += amt;
+          lines.push({ label: p.title, amount: amt, type: 'expense' });
+        }
+      }
+    });
+
+    extras.forEach(ex => {
+      if (ex.type === 'income') extraIncomes += Number(ex.amount);
+      else fixedExpenses += Number(ex.amount);
+      lines.push(ex);
+    });
+
+    const totalIn = salary + extraIncomes;
+    const freeAfterSavings = totalIn - fixedExpenses - monthlySavingsTarget;
+    const statusColor = freeAfterSavings >= 300 ? '#4F6D61' : (freeAfterSavings >= 0 ? '#B8965A' : '#B56E58');
+
+    cardsHtml += `
+      <div class="card rounded-2xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="font-bold text-sm capitalize">${cycle.start.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}</div>
+            <div class="text-[11px] muted">${cycle.label}</div>
+          </div>
+          <button onclick="openForecastEdit('${cycle.monthKey}', ${salary})" class="text-xs px-2.5 py-1 rounded-lg card-soft">Ajuster</button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center text-xs">
+          <div class="card-soft rounded-xl p-2">
+            <div class="muted text-[10px]">Revenus</div>
+            <div class="font-bold mt-0.5">${fmtMoney(totalIn)}</div>
+          </div>
+          <div class="card-soft rounded-xl p-2">
+            <div class="muted text-[10px]">Fixes & prév.</div>
+            <div class="font-bold mt-0.5">-${fmtMoney(fixedExpenses)}</div>
+          </div>
+          <div class="card-soft rounded-xl p-2">
+            <div class="muted text-[10px]">Épargne obj.</div>
+            <div class="font-bold mt-0.5">-${fmtMoney(monthlySavingsTarget)}</div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold" style="background:${statusColor}; color:#FAF7F2;">
+          <span>Reste prévu (vie & loisirs)</span>
+          <span class="text-sm font-bold">${fmtMoney(freeAfterSavings)}</span>
+        </div>
+
+        ${lines.length > 0 ? `
+          <details class="text-xs">
+            <summary class="muted cursor-pointer">Voir le détail (${lines.length} éléments)</summary>
+            <div class="mt-2 space-y-1 pl-1">
+              ${lines.map(l => `<div class="flex justify-between"><span>${esc(l.label)}</span><span>${l.type==='income'?'+':'-'}${fmtMoney(l.amount)}</span></div>`).join('')}
+            </div>
+          </details>` : ''}
+      </div>`;
+  }
+
+  container.innerHTML = `
+    <div class="flex items-center justify-between">
+      <h2 class="text-sm font-bold">Prévisionnel des prochains cycles</h2>
+      <div class="flex gap-1 text-xs">
+        ${[3,6,12].map(n => `<button onclick="state.forecastMonths=${n}; renderForecast()" class="px-2.5 py-1 rounded-lg ${state.forecastMonths===n?'accent-bg':'card-soft muted'}">${n} mois</button>`).join('')}
+      </div>
+    </div>
+    <p class="text-xs muted">Calculé avec ton salaire prévisionnel (${fmtMoney(state.workspace.expected_salary)}), tes paiements planifiés et ton objectif d'épargne (${fmtMoney(monthlySavingsTarget)}/mois).</p>
+    <div class="space-y-3">${cardsHtml}</div>
+  `;
+}
+
+function openForecastEdit(monthKey, currentSalary) {
+  const ov = state.forecastOverrides.find(x => x.month_key === monthKey);
+  const extras = (ov && Array.isArray(ov.extra_items)) ? ov.extra_items : [];
+  window._tmpExtras = [...extras];
+
+  const renderExtrasList = () => {
+    const el = document.getElementById('feExtrasList');
+    if (!el) return;
+    el.innerHTML = window._tmpExtras.map((x, i) => `
+      <div class="flex justify-between items-center text-xs py-1.5 border-b" style="border-color: var(--border);">
+        <span>${esc(x.label)}</span>
+        <div class="flex items-center gap-2">
+          <strong>${x.type==='income'?'+':'-'}${fmtMoney(x.amount)}</strong>
+          <button type="button" onclick="window._tmpExtras.splice(${i},1); window._renderFE()" class="muted">✕</button>
+        </div>
+      </div>`).join('') || '<div class="text-xs muted">Aucune dépense/rentrée ponctuelle prévue.</div>';
+  };
+  window._renderFE = renderExtrasList;
+
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">Ajuster ${monthKey}</h3>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+    <form onsubmit="saveForecastOverride(event,'${monthKey}')" class="space-y-3">
+      <div>
+        <label class="text-xs muted">Salaire prévu sur ce cycle (€)</label>
+        <input id="feSalary" type="number" step="0.01" inputmode="decimal" value="${currentSalary}" class="input-field mt-1" />
+      </div>
+
+      <div class="pt-2">
+        <div class="text-xs font-bold uppercase muted mb-2">Dépenses ou rentrées ponctuelles prévues</div>
+        <div id="feExtrasList" class="mb-2"></div>
+        <div class="grid grid-cols-12 gap-1.5">
+          <input id="feExLabel" class="input-field col-span-5 text-xs" placeholder="Ex : Week-end..." />
+          <input id="feExAmt" type="number" step="0.01" inputmode="decimal" class="input-field col-span-4 text-xs" placeholder="€" />
+          <button type="button" onclick="addForecastExtra()" class="col-span-3 rounded-xl text-xs font-semibold card-soft">+ Ajout</button>
+        </div>
+      </div>
+
+      <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg mt-2">Enregistrer ce mois</button>
+    </form>
+  `);
+  renderExtrasList();
+}
+
+function addForecastExtra() {
+  const label = document.getElementById('feExLabel').value.trim();
+  const amount = Number(document.getElementById('feExAmt').value);
+  if (!label || !amount) return;
+  window._tmpExtras.push({ label, amount: Math.abs(amount), type: amount < 0 ? 'income' : 'expense' });
+  document.getElementById('feExLabel').value = '';
+  document.getElementById('feExAmt').value = '';
+  window._renderFE();
+}
+
+async function saveForecastOverride(e, monthKey) {
+  e.preventDefault();
+  const salary = Number(document.getElementById('feSalary').value);
+  await sb.from('forecast_overrides').upsert({
+    workspace_id: state.workspace.id,
+    month_key: monthKey,
+    expected_salary: salary,
+    extra_items: window._tmpExtras
+  }, { onConflict: 'workspace_id,month_key' });
+  closeModal();
+  await loadAllData();
+  renderForecast();
+  toast('Prévisionnel mis à jour');
+}
+
+/* =====================================================================
+   RÉGLAGES (JOUR DE PAIE, THÈME, COULEUR D'ACCENT, COMPTE)
+   ===================================================================== */
+function openSettingsModal() {
+  const ws = state.workspace;
+  const accentBtns = PALETTE.map(p => `
+    <button type="button" onclick="document.getElementById('stAccent').value='${p.hex}'; document.documentElement.style.setProperty('--accent','${p.hex}');" class="flex items-center gap-2 p-2 rounded-xl card-soft text-xs">
+      <span class="w-4 h-4 rounded-full" style="background:${p.hex};"></span>
+      <span class="truncate">${p.name}</span>
+    </button>`).join('');
+
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">Réglages</h3>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+
+    <form onsubmit="saveSettings(event)" class="space-y-3.5">
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="text-xs muted">Jour de paie (1–31)</label>
+          <input id="stPayday" type="number" min="1" max="31" value="${ws.payday}" class="input-field mt-1" />
+        </div>
+        <div>
+          <label class="text-xs muted">Salaire prévisionnel (€)</label>
+          <input id="stSalary" type="number" step="10" inputmode="decimal" value="${ws.expected_salary}" class="input-field mt-1" />
+        </div>
+      </div>
+
+      <div>
+        <label class="text-xs muted">Ambiance</label>
+        <select id="stTheme" class="input-field mt-1">
+          <option value="light" ${ws.theme==='light'?'selected':''}>🍂 Beige pâle (Automne clair)</option>
+          <option value="dark"  ${ws.theme==='dark'?'selected':''}>🌑 Gris charbon délavé (Sombre)</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="text-xs muted block mb-1.5">Couleur d'accent de l'appli</label>
+        <input type="hidden" id="stAccent" value="${ws.accent_color}" />
+        <div class="grid grid-cols-2 gap-1.5">${accentBtns}</div>
+      </div>
+
+      <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Enregistrer</button>
+    </form>
+
+    <div class="mt-5 pt-4 border-t flex items-center justify-between text-xs" style="border-color: var(--border);">
+      <span class="muted truncate pr-2">Connecté : ${esc(state.user?.email)}</span>
+      <button onclick="logout()" class="px-3 py-1.5 rounded-lg card-soft text-red-600 font-semibold">Déconnexion</button>
+    </div>
+  `);
+}
+
+async function saveSettings(e) {
+  e.preventDefault();
+  const payload = {
+    payday: Math.min(31, Math.max(1, Number(document.getElementById('stPayday').value || 28))),
+    expected_salary: Number(document.getElementById('stSalary').value || 0),
+    theme: document.getElementById('stTheme').value,
+    accent_color: document.getElementById('stAccent').value
+  };
+  await sb.from('workspaces').update(payload).eq('id', state.workspace.id);
+  Object.assign(state.workspace, payload);
+  applyTheme();
+  closeModal();
+  renderAll();
+  toast('Réglages enregistrés');
+}
+
+/* =====================================================================
+   DÉMARRAGE
+   ===================================================================== */
+bootApp();
+</script>
+</body>
+</html>

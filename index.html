@@ -1999,6 +1999,9 @@ async function saveSettings(e) {
 /* =====================================================================
    DÉMARRAGE
    ===================================================================== */
+  if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js');
+}
 bootApp();
 </script>
 </body>

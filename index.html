@@ -691,12 +691,10 @@ function renderAll() {
     badge.classList.add('hidden');
   }
 
-  const manualDue = dueList.filter(p => p.is_manual);
+ const todayISO = toLocalISO(new Date());
   const banner = document.getElementById('manualAlertBanner');
-  if (manualDue.length > 0) {
-    const manualSum = manualDue.reduce((s, p) => s + Number(p.amount), 0);
-    document.getElementById('manualAlertText').textContent =
-      `🔔 ${manualDue.length} paiement${manualDue.length>1?'s':''} manuel${manualDue.length>1?'s':''} à faire (${fmtMoney(manualSum)} réservés)`;
+  if (todayISO >= cycle.startISO && dueList.length > 0) {
+    document.getElementById('manualAlertText').textContent = '🔔 Paiements à valider';
     banner.classList.remove('hidden');
   } else {
     banner.classList.add('hidden');

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#F2EDE4" id="metaThemeColor" />
   <title>LES SOUS</title>
   <link rel="manifest" href="manifest.json" />
- <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -39,9 +39,7 @@
       background: var(--card);
       border: 1px solid var(--border);
     }
-    .card-soft {
-      background: var(--card-soft);
-    }
+    .card-soft { background: var(--card-soft); }
     .muted { color: var(--muted); }
     .accent-bg { background: var(--accent); color: #FAF7F2; }
     .accent-text { color: var(--accent); }
@@ -54,15 +52,22 @@
       width: 100%;
       outline: none;
     }
-    .input-field:focus {
-      border-color: var(--accent);
-    }
+    .input-field:focus { border-color: var(--accent); }
     .modal-backdrop {
       background: rgba(20, 19, 18, 0.58);
       backdrop-filter: blur(3px);
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .budget-card { user-select: none; -webkit-user-select: none; }
+    .budget-dragging {
+      transform: scale(1.05);
+      opacity: 0.85;
+      box-shadow: 0 12px 28px rgba(0,0,0,0.28);
+      outline: 2px dashed #FAF7F2;
+      outline-offset: -4px;
+      z-index: 20;
+    }
   </style>
 </head>
 <body class="min-h-screen pb-28">
@@ -71,9 +76,9 @@
 <div id="authScreen" class="hidden min-h-screen flex items-center justify-center p-5">
   <div class="card rounded-3xl p-6 w-full max-w-sm shadow-sm">
     <div class="text-center mb-6">
-     <img src="icon-192.png" alt="LES SOUS" class="w-20 h-20 mx-auto mb-2 rounded-2xl shadow-sm" />
+      <img src="icon-192.png" alt="LES SOUS" onerror="this.style.display='none'" class="w-20 h-20 mx-auto mb-2 rounded-2xl shadow-sm object-cover bg-white" />
       <h1 class="text-2xl font-bold tracking-tight">LES SOUS</h1>
-      <p class="text-sm muted mt-1">Economise !</p>
+      <p class="text-sm muted mt-1">Ton argent réellement disponible, au calme.</p>
     </div>
 
     <div class="flex rounded-xl p-1 card-soft mb-4 text-sm font-medium">
@@ -104,30 +109,30 @@
 
   <!-- En-tête fixe -->
   <header class="sticky top-0 z-20 px-4 pt-3 pb-2.5 backdrop-blur-md" style="background: color-mix(in srgb, var(--bg) 88%, transparent);">
-    <div class="flex items-center justify-between">
-      <div>
-        <div class="text-xs muted font-medium" id="cycleLabel">Cycle en cours</div>
+    <div class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <button onclick="openCycleModal()" class="text-xs muted font-medium flex items-center gap-1 hover:underline text-left">
+          <span id="cycleLabel" class="truncate">Cycle en cours</span>
+          <span class="opacity-75">✏️</span>
+        </button>
         <div class="text-lg font-bold tracking-tight flex items-center gap-2">
           <span id="totalAvailableHeader">0,00 €</span>
           <span class="text-xs font-normal muted" id="daysLeftBadge"></span>
         </div>
       </div>
-      <div class="flex items-center gap-1.5">
-        <button onclick="openScheduledModal()" class="relative card w-10 h-10 rounded-xl flex items-center justify-center text-lg" title="Paiements planifiés">
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="openHistoryModal()" class="card w-9 h-9 rounded-xl flex items-center justify-center text-base" title="Historique complet">📜</button>
+        <button onclick="openScheduledModal()" class="relative card w-9 h-9 rounded-xl flex items-center justify-center text-base" title="Paiements planifiés">
           📅
           <span id="schedBadge" class="hidden absolute -top-1 -right-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full accent-bg">0</span>
         </button>
-        <button onclick="openGlobalStatsModal()" class="card w-10 h-10 rounded-xl flex items-center justify-center text-lg" title="Statistiques globales">
-          📊
-        </button>
-        <button onclick="openSettingsModal()" class="card w-10 h-10 rounded-xl flex items-center justify-center text-lg" title="Réglages">
-          ⚙️
-        </button>
+        <button onclick="openGlobalStatsModal()" class="card w-9 h-9 rounded-xl flex items-center justify-center text-base" title="Statistiques globales">📊</button>
+        <button onclick="openSettingsModal()" class="card w-9 h-9 rounded-xl flex items-center justify-center text-base" title="Réglages">⚙️</button>
       </div>
     </div>
 
     <!-- Bandeau d'alerte paiements manuels à faire -->
-    <button id="manualAlertBanner" onclick="openScheduledModal()" class="hidden w-full mt-2.5 px-3.5 py-2.5 rounded-xl text-left text-xs flex items-center justify-between shadow-sm" style="background:#B56E58; color:#FAF7F2;">
+    <button id="manualAlertBanner" onclick="openScheduledModal()" class="hidden w-full mt-2.5 px-3.5 py-2 rounded-xl text-left text-xs flex items-center justify-between shadow-sm" style="background:#B56E58; color:#FAF7F2;">
       <span id="manualAlertText" class="font-medium"></span>
       <span class="underline ml-2 shrink-0">Voir</span>
     </button>
@@ -143,7 +148,7 @@
   <nav class="fixed bottom-0 left-0 right-0 z-20 border-t" style="background: var(--card); border-color: var(--border);">
     <div class="max-w-lg mx-auto flex items-center justify-around py-2.5 px-4">
       <button onclick="switchMainTab('home')" id="navHome" class="flex flex-col items-center gap-0.5 text-xs font-semibold accent-text px-6 py-1 rounded-xl">
-        <span class="text-lg">🍂</span>
+        <span class="text-lg">🐷</span>
         <span>Accueil</span>
       </button>
       <div class="w-14"></div>
@@ -214,19 +219,48 @@ const state = {
   mainTab: 'home',
   forecastMonths: 6,
   authMode: 'login',
-  charts: []
+  charts: [],
+  justDragged: false
 };
 
 /* =====================================================================
-   UTILITAIRES DATES, FORMATAGE, SÉCURITÉ
+   UTILITAIRES NOMBRES (NÉGATIFS + VIRGULE), DATES, CYCLES
    ===================================================================== */
 function esc(str) {
   return String(str ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
+function parseNum(v) {
+  if (v === null || v === undefined) return NaN;
+  const s = String(v).trim().replace(/\s/g, '').replace(',', '.');
+  if (!s || s === '-' || s === '+') return NaN;
+  return parseFloat(s);
+}
+
+function round2(n) {
+  return Math.round(Number(n || 0) * 100) / 100;
+}
+
 function fmtMoney(n) {
   const num = Number(n || 0);
   return num.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+}
+
+function toggleSign(inputId) {
+  const el = document.getElementById(inputId);
+  if (!el) return;
+  const v = el.value.trim();
+  if (!v) { el.value = '-'; el.focus(); return; }
+  el.value = v.startsWith('-') ? v.slice(1) : '-' + v;
+  el.focus();
+}
+
+function signedInputHtml(id, value = '', placeholder = '0,00', extraClass = '') {
+  return `
+    <div class="flex gap-1.5 items-stretch">
+      <button type="button" onclick="toggleSign('${id}')" class="px-3 rounded-xl card-soft font-bold text-sm shrink-0" title="Inverser le signe (+/-)">±</button>
+      <input id="${id}" type="text" inputmode="decimal" value="${esc(value)}" placeholder="${esc(placeholder)}" class="input-field ${extraClass}" />
+    </div>`;
 }
 
 function toLocalISO(d) {
@@ -241,39 +275,128 @@ function parseISO(str) {
   return new Date(y, m - 1, d);
 }
 
+function addDays(d, n) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+}
+
 function clampedDate(year, monthIndex, day) {
   const lastDay = new Date(year, monthIndex + 1, 0).getDate();
   return new Date(year, monthIndex, Math.min(day, lastDay));
 }
 
+function keyOfDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function buildCycleByBase(year, month, payday, overrides) {
+  const baseStart = clampedDate(year, month, payday);
+  const curKey = keyOfDate(baseStart);
+  const prevBaseStart = clampedDate(year, month - 1, payday);
+  const prevKey = keyOfDate(prevBaseStart);
+  const nextBaseStart = clampedDate(year, month + 1, payday);
+
+  const start = overrides[prevKey] ? addDays(parseISO(overrides[prevKey]), 1) : baseStart;
+  const defaultEnd = addDays(nextBaseStart, -1);
+  let end = overrides[curKey] ? parseISO(overrides[curKey]) : defaultEnd;
+  if (end < start) end = defaultEnd;
+
+  return { start, end, defaultEnd, monthKey: curKey, hasCustomEnd: Boolean(overrides[curKey]) };
+}
+
 function getCycleRange(payday = 28, offsetMonths = 0) {
+  const overrides = (state.workspace && state.workspace.cycle_end_overrides) || {};
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  let startYear = today.getFullYear();
-  let startMonth = today.getMonth();
-  const thisMonthPayday = clampedDate(startYear, startMonth, payday);
-  if (today < thisMonthPayday) {
-    startMonth -= 1;
-  }
-  startMonth += offsetMonths;
-  const start = clampedDate(startYear, startMonth, payday);
-  const nextStart = clampedDate(start.getFullYear(), start.getMonth() + 1, payday);
-  const end = new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1);
 
+  let baseYear = today.getFullYear();
+  let baseMonth = today.getMonth();
+  if (today < clampedDate(baseYear, baseMonth, payday)) baseMonth -= 1;
+
+  // Vérifier si un ajustement de date de fin décale le cycle courant
+  let curBaseMonth = baseMonth;
+  for (const delta of [-1, 0, 1]) {
+    const cand = buildCycleByBase(baseYear, baseMonth + delta, payday, overrides);
+    if (today >= cand.start && today <= cand.end) {
+      curBaseMonth = baseMonth + delta;
+      break;
+    }
+  }
+
+  const c = buildCycleByBase(baseYear, curBaseMonth + offsetMonths, payday, overrides);
   const msPerDay = 86400000;
-  const totalDays = Math.max(1, Math.round((end - start) / msPerDay) + 1);
-  let daysLeft = Math.round((end - today) / msPerDay) + 1;
+  const totalDays = Math.max(1, Math.round((c.end - c.start) / msPerDay) + 1);
+  let daysLeft = Math.round((c.end - today) / msPerDay) + 1;
   if (daysLeft < 1) daysLeft = 1;
-  const daysElapsed = Math.min(totalDays, Math.max(1, Math.round((today - start) / msPerDay) + 1));
+  if (daysLeft > totalDays) daysLeft = totalDays;
 
   return {
-    start, end,
-    startISO: toLocalISO(start),
-    endISO: toLocalISO(end),
-    totalDays, daysLeft, daysElapsed,
-    monthKey: `${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,'0')}`,
-    label: `${start.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})} → ${end.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}`
+    start: c.start,
+    end: c.end,
+    defaultEnd: c.defaultEnd,
+    hasCustomEnd: c.hasCustomEnd,
+    startISO: toLocalISO(c.start),
+    endISO: toLocalISO(c.end),
+    totalDays,
+    daysLeft,
+    monthKey: c.monthKey,
+    label: `${c.start.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} → ${c.end.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}`
   };
+}
+
+/* Moteur précis des occurrences de paiements planifiés dans un cycle donné */
+function getScheduledOccurrencesInCycle(p, cycleStart, cycleEnd, includeOverdue = false) {
+  const results = [];
+  const due = parseISO(p.next_due_date);
+
+  if (p.frequency === 'once') {
+    if ((includeOverdue && due <= cycleEnd) || (due >= cycleStart && due <= cycleEnd)) {
+      results.push({ date: due, indexLabel: 'Ponctuel' });
+    }
+    return results;
+  }
+
+  if (p.frequency === 'limited') {
+    const total = Number(p.total_occurrences || 1);
+    const done = Number(p.completed_occurrences || 0);
+    const rem = Math.max(0, total - done);
+    for (let k = 0; k < rem; k++) {
+      const occ = clampedDate(due.getFullYear(), due.getMonth() + k, p.day_of_month);
+      if ((includeOverdue && k === 0 && occ < cycleStart) || (occ >= cycleStart && occ <= cycleEnd)) {
+        results.push({ date: occ, indexLabel: `${done + k + 1}/${total}` });
+      }
+      if (occ > cycleEnd) break;
+    }
+    return results;
+  }
+
+  if (p.frequency === 'annual') {
+    for (let y = cycleStart.getFullYear(); y <= cycleEnd.getFullYear(); y++) {
+      const occ = clampedDate(y, due.getMonth(), p.day_of_month);
+      if (occ >= due && occ >= cycleStart && occ <= cycleEnd) {
+        results.push({ date: occ, indexLabel: 'Annuel' });
+      }
+    }
+    if (includeOverdue && due < cycleStart) {
+      results.push({ date: due, indexLabel: 'Annuel' });
+    }
+    return results;
+  }
+
+  // Mensuel : parcourt chaque mois civil qui chevauche le cycle
+  if (includeOverdue && due < cycleStart) {
+    results.push({ date: due, indexLabel: 'Mensuel' });
+  }
+  const startMonthTotal = cycleStart.getFullYear() * 12 + cycleStart.getMonth();
+  const endMonthTotal = cycleEnd.getFullYear() * 12 + cycleEnd.getMonth();
+  for (let mt = startMonthTotal; mt <= endMonthTotal; mt++) {
+    const y = Math.floor(mt / 12);
+    const m = mt % 12;
+    const occ = clampedDate(y, m, p.day_of_month);
+    if (occ >= due && occ >= cycleStart && occ <= cycleEnd) {
+      results.push({ date: occ, indexLabel: 'Mensuel' });
+    }
+  }
+  return results;
 }
 
 function toast(msg) {
@@ -307,6 +430,15 @@ function closeModal() {
   clearCharts();
   document.getElementById('modalRoot').classList.add('hidden');
   document.getElementById('modalContent').innerHTML = '';
+}
+
+function getWidgetOrder() {
+  const raw = Array.isArray(state.workspace?.widget_order) ? [...state.workspace.widget_order] : ['budgets','scheduled','savings','debts'];
+  if (!raw.includes('scheduled')) {
+    const bIdx = raw.indexOf('budgets');
+    raw.splice(bIdx >= 0 ? bIdx + 1 : 0, 0, 'scheduled');
+  }
+  return raw;
 }
 
 /* =====================================================================
@@ -376,7 +508,6 @@ async function bootApp() {
   document.getElementById('authScreen').classList.add('hidden');
   document.getElementById('appScreen').classList.remove('hidden');
 
-  // Récupérer ou initialiser l'espace personnel
   let { data: wsList } = await sb.from('workspaces').select('*').order('created_at', { ascending: true });
   if (!wsList || wsList.length === 0) {
     const { data: newWs, error: wsErr } = await sb.from('workspaces').insert({
@@ -386,7 +517,10 @@ async function bootApp() {
       theme: 'light',
       accent_color: '#B56E58',
       annual_savings_goal: 2400,
-      expected_salary: 2000
+      monthly_savings_goal: 200,
+      savings_goal_enabled: true,
+      expected_salary: 2000,
+      widget_order: ['budgets','scheduled','savings','debts']
     }).select().single();
     if (wsErr) { alert('Erreur initialisation : ' + wsErr.message); return; }
 
@@ -396,14 +530,12 @@ async function bootApp() {
       role: 'owner'
     });
 
-    // Budgets de départ
     await sb.from('budgets').insert([
       { workspace_id: newWs.id, name: 'Le Reste',  icon: '🏠', color_key: 'sapin',      balance: 0, monthly_target: 600, is_default_income: true,  sort_order: 0 },
       { workspace_id: newWs.id, name: 'Courses',   icon: '🛒', color_key: 'terracotta', balance: 0, monthly_target: 250, is_default_income: false, sort_order: 1 },
       { workspace_id: newWs.id, name: 'Vacances',  icon: '✈️', color_key: 'marine',     balance: 0, monthly_target: 150, is_default_income: false, sort_order: 2 }
     ]);
 
-    // Étiquettes de départ
     await sb.from('categories').insert([
       { workspace_id: newWs.id, name: 'Courses',     type: 'expense' },
       { workspace_id: newWs.id, name: 'Logement',    type: 'expense' },
@@ -417,7 +549,6 @@ async function bootApp() {
       { workspace_id: newWs.id, name: 'Remboursement', type: 'income' }
     ]);
 
-    // Cagnotte d'épargne de départ
     await sb.from('savings_pots').insert([
       { workspace_id: newWs.id, name: 'Sécurité', icon: '🌱', color_key: 'sauge', balance: 0, target: 2000 }
     ]);
@@ -425,6 +556,9 @@ async function bootApp() {
     state.workspace = newWs;
   } else {
     state.workspace = wsList[0];
+    if (state.workspace.savings_goal_enabled === undefined) state.workspace.savings_goal_enabled = true;
+    if (state.workspace.monthly_savings_goal === undefined) state.workspace.monthly_savings_goal = round2(Number(state.workspace.annual_savings_goal || 0) / 12);
+    if (!state.workspace.cycle_end_overrides) state.workspace.cycle_end_overrides = {};
   }
 
   applyTheme();
@@ -438,7 +572,7 @@ async function loadAllData() {
     sb.from('categories').select('*').eq('workspace_id', wsId).order('name', { ascending: true }),
     sb.from('savings_pots').select('*').eq('workspace_id', wsId).order('created_at', { ascending: true }),
     sb.from('debts').select('*').eq('workspace_id', wsId).order('is_settled', { ascending: true }).order('created_at', { ascending: false }),
-    sb.from('transactions').select('*').eq('workspace_id', wsId).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(800),
+    sb.from('transactions').select('*').eq('workspace_id', wsId).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(1000),
     sb.from('scheduled_payments').select('*').eq('workspace_id', wsId).eq('is_active', true).order('next_due_date', { ascending: true }),
     sb.from('forecast_overrides').select('*').eq('workspace_id', wsId)
   ]);
@@ -455,7 +589,55 @@ async function loadAllData() {
 }
 
 /* =====================================================================
-   RENDU PRINCIPAL
+   MODALE DURÉE DU CYCLE (DATE DE FIN PERSONNALISABLE PAR MOIS)
+   ===================================================================== */
+function openCycleModal() {
+  const cycle = getCycleRange(state.workspace.payday, 0);
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">Durée du cycle en cours</h3>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+    <p class="text-xs muted mb-4">
+      Début du cycle : <strong>${cycle.startISO}</strong> (${cycle.totalDays} jours actuellement).<br/>
+      Si ta paie tombe plus tôt ou plus tard ce mois-ci, ajuste simplement la date de fin : le calcul « €/jour » et le début du cycle suivant s'adapteront automatiquement.
+    </p>
+    <form onsubmit="saveCycleEnd(event,'${cycle.monthKey}')" class="space-y-3">
+      <div>
+        <label class="text-xs muted font-medium">Date de fin de ce cycle</label>
+        <input id="cyEndInput" type="date" min="${cycle.startISO}" value="${cycle.endISO}" required class="input-field mt-1" />
+      </div>
+      <div class="flex gap-2 pt-2">
+        ${cycle.hasCustomEnd ? `<button type="button" onclick="resetCycleEnd('${cycle.monthKey}')" class="px-3.5 py-3 rounded-xl text-xs font-semibold card-soft muted">Par défaut (${toLocalISO(cycle.defaultEnd)})</button>` : ''}
+        <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">Appliquer</button>
+      </div>
+    </form>
+  `);
+}
+
+async function saveCycleEnd(e, monthKey) {
+  e.preventDefault();
+  const newEnd = document.getElementById('cyEndInput').value;
+  const overrides = { ...(state.workspace.cycle_end_overrides || {}), [monthKey]: newEnd };
+  await sb.from('workspaces').update({ cycle_end_overrides: overrides }).eq('id', state.workspace.id);
+  state.workspace.cycle_end_overrides = overrides;
+  closeModal();
+  renderAll();
+  toast('Durée du cycle ajustée');
+}
+
+async function resetCycleEnd(monthKey) {
+  const overrides = { ...(state.workspace.cycle_end_overrides || {}) };
+  delete overrides[monthKey];
+  await sb.from('workspaces').update({ cycle_end_overrides: overrides }).eq('id', state.workspace.id);
+  state.workspace.cycle_end_overrides = overrides;
+  closeModal();
+  renderAll();
+  toast('Date de fin réinitialisée');
+}
+
+/* =====================================================================
+   RENDU PRINCIPAL & WIDGETS RÉORGANISABLES
    ===================================================================== */
 function switchMainTab(tab) {
   state.mainTab = tab;
@@ -474,11 +656,10 @@ function getPendingScheduledForCycle() {
 function renderAll() {
   const cycle = getCycleRange(state.workspace.payday, 0);
   const totalBudgets = state.budgets.reduce((s, b) => s + Number(b.balance), 0);
-  document.getElementById('cycleLabel').textContent = `Cycle : ${cycle.label}`;
+  document.getElementById('cycleLabel').textContent = `Cycle : ${cycle.label}${cycle.hasCustomEnd ? ' •' : ''}`;
   document.getElementById('totalAvailableHeader').textContent = fmtMoney(totalBudgets);
   document.getElementById('daysLeftBadge').textContent = `• ${cycle.daysLeft} j restants`;
 
-  // Badge paiements planifiés & alerte manuels
   const dueList = getPendingScheduledForCycle();
   const badge = document.getElementById('schedBadge');
   if (dueList.length > 0) {
@@ -504,7 +685,7 @@ function renderAll() {
 }
 
 async function moveWidget(key, dir) {
-  const order = [...(state.workspace.widget_order || ['budgets','savings','debts'])];
+  const order = getWidgetOrder();
   const idx = order.indexOf(key);
   const target = idx + dir;
   if (target < 0 || target >= order.length) return;
@@ -515,7 +696,7 @@ async function moveWidget(key, dir) {
 }
 
 function renderHome() {
-  const order = state.workspace.widget_order || ['budgets','savings','debts'];
+  const order = getWidgetOrder();
   const container = document.getElementById('viewHome');
   container.innerHTML = order.map((w, idx) => {
     const arrows = `
@@ -523,11 +704,14 @@ function renderHome() {
         ${idx > 0 ? `<button onclick="moveWidget('${w}', -1)" class="w-7 h-7 rounded-lg card-soft text-xs muted">↑</button>` : ''}
         ${idx < order.length - 1 ? `<button onclick="moveWidget('${w}', 1)" class="w-7 h-7 rounded-lg card-soft text-xs muted">↓</button>` : ''}
       </div>`;
-    if (w === 'budgets') return renderBudgetsWidget(arrows);
-    if (w === 'savings') return renderSavingsWidget(arrows);
-    if (w === 'debts')   return renderDebtsWidget(arrows);
+    if (w === 'budgets')   return renderBudgetsWidget(arrows);
+    if (w === 'scheduled') return renderScheduledWidget(arrows);
+    if (w === 'savings')   return renderSavingsWidget(arrows);
+    if (w === 'debts')     return renderDebtsWidget(arrows);
     return '';
   }).join('');
+
+  attachBudgetDragAndDrop();
 }
 
 function renderBudgetsWidget(arrows) {
@@ -535,7 +719,7 @@ function renderBudgetsWidget(arrows) {
     const bg = colorHex(b.color_key);
     const bal = Number(b.balance);
     return `
-      <button onclick="openBudgetDetail('${b.id}')" class="rounded-2xl p-3.5 text-left shadow-sm active:scale-[0.98] transition flex flex-col justify-between min-h-[86px]" style="background:${bg}; color:#FAF7F2;">
+      <button data-budget-id="${b.id}" onclick="if(!state.justDragged) openBudgetDetail('${b.id}')" class="budget-card rounded-2xl p-3.5 text-left shadow-sm transition flex flex-col justify-between min-h-[86px]" style="background:${bg}; color:#FAF7F2;">
         <div class="flex items-center justify-between gap-1">
           <span class="text-xs font-semibold uppercase tracking-wide opacity-90 truncate">${esc(b.icon)} ${esc(b.name)}</span>
           ${b.is_default_income ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-black/20">Paie</span>' : ''}
@@ -546,11 +730,14 @@ function renderBudgetsWidget(arrows) {
 
   return `
     <section>
-      <div class="flex items-center justify-between mb-2.5">
-        <h2 class="text-xs font-bold uppercase tracking-wider muted">Mes Budgets</h2>
+      <div class="flex items-center justify-between mb-2">
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wider muted">Mes Budgets</h2>
+          <div class="text-[10px] muted opacity-75">Appui long + glisser pour réorganiser</div>
+        </div>
         ${arrows}
       </div>
-      <div class="grid grid-cols-2 gap-2.5">
+      <div id="budgetsGrid" class="grid grid-cols-2 gap-2.5">
         ${squares}
         <button onclick="openBudgetForm()" class="rounded-2xl p-3.5 border-2 border-dashed flex flex-col items-center justify-center min-h-[86px] muted text-xs font-medium active:scale-[0.98]" style="border-color: var(--border);">
           <span class="text-xl leading-none mb-1">+</span>
@@ -560,17 +747,168 @@ function renderBudgetsWidget(arrows) {
     </section>`;
 }
 
+/* Glisser-déposer par appui long sur les carrés de budgets (mobile & PC) */
+function attachBudgetDragAndDrop() {
+  const grid = document.getElementById('budgetsGrid');
+  if (!grid) return;
+
+  let timer = null;
+  let active = false;
+  let draggedId = null;
+  let draggedEl = null;
+  let startX = 0, startY = 0;
+
+  const swapDomAndState = (targetId) => {
+    const fromIdx = state.budgets.findIndex(b => b.id === draggedId);
+    const toIdx = state.budgets.findIndex(b => b.id === targetId);
+    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+
+    const [moved] = state.budgets.splice(fromIdx, 1);
+    state.budgets.splice(toIdx, 0, moved);
+
+    const targetEl = grid.querySelector(`[data-budget-id="${targetId}"]`);
+    if (draggedEl && targetEl) {
+      if (fromIdx < toIdx) targetEl.after(draggedEl);
+      else targetEl.before(draggedEl);
+    }
+  };
+
+  const beginDrag = (el) => {
+    active = true;
+    state.justDragged = true;
+    draggedEl = el;
+    draggedEl.classList.add('budget-dragging');
+    if (navigator.vibrate) navigator.vibrate(28);
+  };
+
+  const endDrag = async () => {
+    clearTimeout(timer);
+    if (!active) return;
+    active = false;
+    if (draggedEl) draggedEl.classList.remove('budget-dragging');
+    draggedEl = null;
+    draggedId = null;
+    setTimeout(() => { state.justDragged = false; }, 220);
+
+    // Sauvegarde du nouvel ordre dans Supabase
+    await Promise.all(state.budgets.map((b, i) => {
+      b.sort_order = i;
+      return sb.from('budgets').update({ sort_order: i }).eq('id', b.id);
+    }));
+    toast('Ordre des budgets enregistré');
+  };
+
+  const onStart = (el, x, y) => {
+    draggedId = el.dataset.budgetId;
+    startX = x; startY = y;
+    clearTimeout(timer);
+    timer = setTimeout(() => beginDrag(el), 360);
+  };
+
+  const onMove = (e, x, y) => {
+    if (!draggedId) return;
+    if (!active) {
+      if (Math.hypot(x - startX, y - startY) > 10) {
+        clearTimeout(timer);
+        draggedId = null;
+      }
+      return;
+    }
+    e.preventDefault();
+    const hit = document.elementFromPoint(x, y)?.closest('[data-budget-id]');
+    if (hit && hit.dataset.budgetId !== draggedId) {
+      swapDomAndState(hit.dataset.budgetId);
+    }
+  };
+
+  grid.querySelectorAll('[data-budget-id]').forEach(el => {
+    el.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      onStart(el, e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      onStart(el, e.clientX, e.clientY);
+    });
+  });
+
+  grid.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 1) onMove(e, e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: false });
+  grid.addEventListener('touchend', endDrag);
+  grid.addEventListener('touchcancel', endDrag);
+
+  window.onmousemove = (e) => { if (draggedId) onMove(e, e.clientX, e.clientY); };
+  window.onmouseup = () => { if (draggedId || active) endDrag(); };
+}
+
+function renderScheduledWidget(arrows) {
+  const cycle = getCycleRange(state.workspace.payday, 0);
+  const dueNow = state.scheduled.filter(p => p.next_due_date <= cycle.endISO);
+  const upcoming = dueNow.length > 0 ? dueNow.slice(0, 5) : state.scheduled.slice(0, 3);
+  const autoDueCount = dueNow.filter(p => !p.is_manual).length;
+  const remainingFixedOut = dueNow.filter(p => p.type !== 'income').reduce((s, p) => s + Number(p.amount), 0);
+
+  const rows = upcoming.map(p => {
+    const isDue = p.next_due_date <= cycle.endISO;
+    const sign = p.type === 'income' ? '+' : '-';
+    return `
+      <div class="flex items-center justify-between py-2 border-b last:border-0" style="border-color: var(--border);">
+        <div onclick="openScheduledForm('${p.id}')" class="min-w-0 pr-2 cursor-pointer flex-1">
+          <div class="text-sm font-medium flex items-center gap-1.5 flex-wrap">
+            <span class="truncate">${esc(p.title)}</span>
+            ${p.is_manual ? '<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold" style="background:#B56E58; color:#FAF7F2;">Manuel</span>' : ''}
+            ${p.debt_id ? '<span class="text-[10px] px-1.5 py-0.5 rounded card-soft muted">🔁 Dette</span>' : ''}
+          </div>
+          <div class="text-[11px] muted truncate">${p.next_due_date}${p.description ? ' • ' + esc(p.description) : ''}</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="text-sm font-bold ${p.type==='income' ? 'text-emerald-700' : ''}">${sign}${fmtMoney(p.amount)}</span>
+          ${isDue ? `<button onclick="validateScheduled('${p.id}', false)" class="px-2.5 py-1 rounded-lg text-xs font-semibold accent-bg">✓</button>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+
+  return `
+    <section>
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="text-xs font-bold uppercase tracking-wider muted">Paiements à venir</h2>
+        <div class="flex items-center gap-1.5">
+          <button onclick="openScheduledModal()" class="text-xs font-semibold px-2.5 py-1 rounded-lg card-soft accent-text">Tout voir</button>
+          ${arrows}
+        </div>
+      </div>
+      <div class="card rounded-2xl p-3.5 space-y-2">
+        ${dueNow.length > 0 ? `
+          <div class="flex items-center justify-between text-xs pb-1.5 border-b" style="border-color: var(--border);">
+            <span class="muted">Restant à passer ce cycle : <strong>${fmtMoney(remainingFixedOut)}</strong></span>
+            ${autoDueCount > 0 ? `<button onclick="validateAllAutoScheduled(false)" class="px-2.5 py-1 rounded-lg font-semibold accent-bg">✓ Auto (${autoDueCount})</button>` : ''}
+          </div>` : ''}
+        <div>
+          ${rows || '<div class="py-2 text-xs muted text-center">Aucun paiement planifié. <button onclick="openScheduledForm()" class="underline accent-text">En ajouter un</button></div>'}
+        </div>
+        ${dueNow.length > 5 ? `<button onclick="openScheduledModal()" class="w-full text-center text-xs muted pt-1">+ ${dueNow.length - 5} autre(s) sur ce cycle…</button>` : ''}
+      </div>
+    </section>`;
+}
+
 function renderSavingsWidget(arrows) {
   const year = new Date().getFullYear();
   const yearStart = `${year}-01-01`;
+  const cycle = getCycleRange(state.workspace.payday, 0);
+
   const savedThisYear = state.transactions
     .filter(t => t.date >= yearStart && (t.type === 'savings_in' || t.type === 'savings_out'))
     .reduce((s, t) => s + (t.type === 'savings_in' ? Number(t.amount) : -Number(t.amount)), 0);
 
+  const savedThisCycle = state.transactions
+    .filter(t => t.date >= cycle.startISO && t.date <= cycle.endISO && (t.type === 'savings_in' || t.type === 'savings_out'))
+    .reduce((s, t) => s + (t.type === 'savings_in' ? Number(t.amount) : -Number(t.amount)), 0);
+
+  const goalEnabled = state.workspace.savings_goal_enabled !== false;
   const goal = Number(state.workspace.annual_savings_goal || 0);
+  const monthlyGoal = Number(state.workspace.monthly_savings_goal || 0);
   const pct = goal > 0 ? Math.min(100, Math.max(0, Math.round((savedThisYear / goal) * 100))) : 0;
-  const monthsRemaining = Math.max(1, 12 - new Date().getMonth());
-  const perMonth = goal > savedThisYear ? (goal - savedThisYear) / monthsRemaining : 0;
   const totalSavings = state.savingsPots.reduce((s, p) => s + Number(p.balance), 0);
 
   const potsChips = state.savingsPots.map(p => `
@@ -581,7 +919,7 @@ function renderSavingsWidget(arrows) {
 
   return `
     <section>
-      <div class="flex items-center justify-between mb-2.5">
+      <div class="flex items-center justify-between mb-2">
         <h2 class="text-xs font-bold uppercase tracking-wider muted">Mon Épargne</h2>
         ${arrows}
       </div>
@@ -591,22 +929,24 @@ function renderSavingsWidget(arrows) {
             <div class="text-xs muted">Total épargné</div>
             <div class="text-xl font-bold">${fmtMoney(totalSavings)}</div>
           </div>
-          <div class="text-right">
-            <div class="text-xs muted">Objectif ${year}</div>
-            <div class="text-sm font-semibold">${fmtMoney(savedThisYear)} / ${fmtMoney(goal)}</div>
-          </div>
+          ${goalEnabled ? `
+            <div class="text-right">
+              <div class="text-xs muted">Objectif ${year}</div>
+              <div class="text-sm font-semibold">${fmtMoney(savedThisYear)} / ${fmtMoney(goal)}</div>
+            </div>` : '<span class="text-[11px] muted">Objectif désactivé</span>'}
         </div>
-        <div>
-          <div class="h-2.5 rounded-full card-soft overflow-hidden">
-            <div class="h-full rounded-full transition-all" style="width:${pct}%; background: var(--accent);"></div>
-          </div>
-          <div class="flex justify-between text-[11px] muted mt-1">
-            <span>${pct}% atteint cette année</span>
-            <span>${perMonth > 0 ? `≈ ${fmtMoney(perMonth)} / mois` : 'Objectif atteint 🎉'}</span>
-          </div>
-        </div>
-        <div class="flex flex-wrap gap-1.5 pt-1">
-          ${potsChips || '<span class="text-xs muted">Clique pour créer une cagnotte</span>'}
+        ${goalEnabled ? `
+          <div>
+            <div class="h-2.5 rounded-full card-soft overflow-hidden">
+              <div class="h-full rounded-full transition-all" style="width:${pct}%; background: var(--accent);"></div>
+            </div>
+            <div class="flex justify-between text-[11px] muted mt-1">
+              <span>${pct}% cette année</span>
+              <span>Ce cycle : ${fmtMoney(savedThisCycle)} / ${fmtMoney(monthlyGoal)}</span>
+            </div>
+          </div>` : ''}
+        <div class="flex flex-wrap gap-1.5 pt-0.5">
+          ${potsChips || '<span class="text-xs muted">Clique pour ajouter ou mettre à jour une cagnotte</span>'}
         </div>
       </div>
     </section>`;
@@ -617,34 +957,110 @@ function renderDebtsWidget(arrows) {
   const icons = { owed_to_me: '↙', i_owe: '↗', to_myself: '🔁' };
   const labels = { owed_to_me: 'On me doit', i_owe: 'Je dois', to_myself: 'Envers moi-même' };
 
-  const rows = active.map(d => `
-    <div onclick="openDebtActionModal('${d.id}')" class="flex items-center justify-between py-2 border-b last:border-0 cursor-pointer" style="border-color: var(--border);">
-      <div class="min-w-0 pr-2">
-        <div class="text-sm font-medium truncate">${icons[d.kind]} ${esc(d.label)}</div>
-        <div class="text-[11px] muted">${labels[d.kind]}${d.note ? ' • ' + esc(d.note) : ''}</div>
-      </div>
-      <div class="text-sm font-bold shrink-0 ${d.kind === 'owed_to_me' ? 'text-emerald-700' : ''}">
-        ${d.kind === 'owed_to_me' ? '+' : '-'}${fmtMoney(d.remaining_amount)}
-      </div>
-    </div>`).join('');
+  const rows = active.map(d => {
+    const init = Number(d.initial_amount || 0);
+    const rem = Number(d.remaining_amount || 0);
+    const paid = Math.max(0, round2(init - rem));
+    const pct = init > 0 ? Math.min(100, Math.max(0, Math.round((paid / init) * 100))) : 0;
+    return `
+      <div onclick="openDebtActionModal('${d.id}')" class="py-2.5 border-b last:border-0 cursor-pointer space-y-1.5" style="border-color: var(--border);">
+        <div class="flex items-center justify-between">
+          <div class="min-w-0 pr-2">
+            <div class="text-sm font-medium truncate">${icons[d.kind]} ${esc(d.label)}</div>
+            <div class="text-[11px] muted">${labels[d.kind]}${d.note ? ' • ' + esc(d.note) : ''}</div>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="text-sm font-bold ${d.kind === 'owed_to_me' ? 'text-emerald-700' : ''}">${d.kind === 'owed_to_me' ? '+' : '-'}${fmtMoney(rem)}</div>
+            <div class="text-[10px] muted">${pct}% remboursé</div>
+          </div>
+        </div>
+        <div class="h-1.5 rounded-full card-soft overflow-hidden">
+          <div class="h-full rounded-full transition-all" style="width:${pct}%; background:${d.kind === 'owed_to_me' ? '#4F6D61' : 'var(--accent)'};"></div>
+        </div>
+      </div>`;
+  }).join('');
+
+  const settledCount = state.debts.filter(d => d.is_settled).length;
 
   return `
     <section>
-      <div class="flex items-center justify-between mb-2.5">
+      <div class="flex items-center justify-between mb-2">
         <h2 class="text-xs font-bold uppercase tracking-wider muted">Mes Dettes <span class="font-normal">(hors solde)</span></h2>
         <div class="flex items-center gap-1.5">
           <button onclick="openDebtForm()" class="text-xs font-semibold px-2.5 py-1 rounded-lg card-soft accent-text">+ Ajouter</button>
           ${arrows}
         </div>
       </div>
-      <div class="card rounded-2xl px-4 py-2">
+      <div class="card rounded-2xl px-4 py-1.5">
         ${rows || '<div class="py-3 text-xs muted text-center">Aucune dette en cours 🍂</div>'}
+        ${settledCount > 0 ? `<button onclick="openSettledDebtsModal()" class="w-full py-2 text-[11px] muted text-center border-t" style="border-color: var(--border);">Voir les ${settledCount} dette(s) soldée(s)</button>` : ''}
       </div>
     </section>`;
 }
 
 /* =====================================================================
-   MODALE + RAPIDE : DÉPENSE / REVENU / TRANSFERT
+   MOTEUR DE SYNCHRONISATION DES SOLDES (CRÉER / MODIFIER / SUPPRIMER)
+   ===================================================================== */
+function applyTxDeltaInMemory(tx, factor, touched) {
+  const amt = round2(Number(tx.amount) * factor);
+  const touchBudget = (id, delta) => {
+    const b = state.budgets.find(x => x.id === id);
+    if (!b) return;
+    b.balance = round2(Number(b.balance) + delta);
+    touched.budgets.add(id);
+  };
+  const touchPot = (id, delta) => {
+    const p = state.savingsPots.find(x => x.id === id);
+    if (!p) return;
+    p.balance = round2(Number(p.balance) + delta);
+    touched.pots.add(id);
+  };
+  const touchDebt = (id, deltaRem) => {
+    const d = state.debts.find(x => x.id === id);
+    if (!d) return;
+    d.remaining_amount = Math.max(0, round2(Number(d.remaining_amount) + deltaRem));
+    d.is_settled = d.remaining_amount <= 0.001;
+    touched.debts.add(id);
+  };
+
+  if (tx.type === 'expense') {
+    if (tx.budget_id) touchBudget(tx.budget_id, -amt);
+    if (tx.debt_id) touchDebt(tx.debt_id, -amt);
+  } else if (tx.type === 'income') {
+    if (tx.budget_id) touchBudget(tx.budget_id, amt);
+    if (tx.debt_id) touchDebt(tx.debt_id, -amt);
+  } else if (tx.type === 'transfer') {
+    if (tx.budget_id) touchBudget(tx.budget_id, -amt);
+    if (tx.to_budget_id) touchBudget(tx.to_budget_id, amt);
+  } else if (tx.type === 'savings_in') {
+    if (tx.budget_id) touchBudget(tx.budget_id, -amt);
+    if (tx.savings_pot_id) touchPot(tx.savings_pot_id, amt);
+    if (tx.debt_id) touchDebt(tx.debt_id, -amt);
+  } else if (tx.type === 'savings_out') {
+    if (tx.budget_id) touchBudget(tx.budget_id, amt);
+    if (tx.savings_pot_id) touchPot(tx.savings_pot_id, -amt);
+  }
+}
+
+async function flushTouched(touched) {
+  const jobs = [];
+  touched.budgets.forEach(id => {
+    const b = state.budgets.find(x => x.id === id);
+    if (b) jobs.push(sb.from('budgets').update({ balance: b.balance }).eq('id', id));
+  });
+  touched.pots.forEach(id => {
+    const p = state.savingsPots.find(x => x.id === id);
+    if (p) jobs.push(sb.from('savings_pots').update({ balance: p.balance }).eq('id', id));
+  });
+  touched.debts.forEach(id => {
+    const d = state.debts.find(x => x.id === id);
+    if (d) jobs.push(sb.from('debts').update({ remaining_amount: d.remaining_amount, is_settled: d.is_settled }).eq('id', id));
+  });
+  await Promise.all(jobs);
+}
+
+/* =====================================================================
+   MODALE + RAPIDE : DÉPENSE / REVENU / TRANSFERT (Y COMPRIS VERS DETTE)
    ===================================================================== */
 function openQuickAddModal(tab = 'expense', presetBudgetId = null) {
   const defaultIncomeBudget = state.budgets.find(b => b.is_default_income) || state.budgets[0];
@@ -661,8 +1077,15 @@ function openQuickAddModal(tab = 'expense', presetBudgetId = null) {
     `<option value="s:${p.id}">${esc(p.icon)} Épargne : ${esc(p.name)} (${fmtMoney(p.balance)})</option>`
   ).join('');
 
-  const expenseCats = state.categories.filter(c => c.type === 'expense');
-  const incomeCats = state.categories.filter(c => c.type === 'income');
+  const repayableDebts = state.debts.filter(d => !d.is_settled && (d.kind === 'i_owe' || d.kind === 'to_myself'));
+  const owedToMeDebts = state.debts.filter(d => !d.is_settled && d.kind === 'owed_to_me');
+
+  const debtToOpts = repayableDebts.length ? `<optgroup label="Rembourser une dette">` +
+    repayableDebts.map(d => `<option value="d:${d.id}">${d.kind==='to_myself'?'🔁':'↗'} Dette : ${esc(d.label)} (reste ${fmtMoney(d.remaining_amount)})</option>`).join('') +
+    `</optgroup>` : '';
+  const debtFromOpts = owedToMeDebts.length ? `<optgroup label="On me rembourse une dette">` +
+    owedToMeDebts.map(d => `<option value="d:${d.id}">↙ On me doit : ${esc(d.label)} (${fmtMoney(d.remaining_amount)})</option>`).join('') +
+    `</optgroup>` : '';
 
   openModal(`
     <div class="flex items-center justify-between mb-4">
@@ -679,8 +1102,8 @@ function openQuickAddModal(tab = 'expense', presetBudgetId = null) {
     <form id="qaForm" onsubmit="submitQuickAdd(event)" class="space-y-3">
       <input type="hidden" id="qaType" value="${tab}" />
       <div>
-        <label class="text-xs muted font-medium">Montant (€)</label>
-        <input id="qaAmount" type="number" step="0.01" min="0.01" inputmode="decimal" required class="input-field mt-1 text-2xl font-bold text-center" placeholder="0,00" autofocus />
+        <label class="text-xs muted font-medium">Montant (€ — négatif autorisé)</label>
+        <div class="mt-1">${signedInputHtml('qaAmount', '', '0,00', 'text-2xl font-bold text-center')}</div>
       </div>
 
       <div id="qaSingleBudgetWrap">
@@ -691,11 +1114,19 @@ function openQuickAddModal(tab = 'expense', presetBudgetId = null) {
       <div id="qaTransferWrap" class="hidden space-y-2.5">
         <div>
           <label class="text-xs muted font-medium">Depuis</label>
-          <select id="qaFrom" class="input-field mt-1">${budgetOpts}${potOpts}</select>
+          <select id="qaFrom" class="input-field mt-1">
+            <optgroup label="Budgets">${budgetOpts}</optgroup>
+            ${potOpts ? `<optgroup label="Épargne">${potOpts}</optgroup>` : ''}
+            ${debtFromOpts}
+          </select>
         </div>
         <div>
           <label class="text-xs muted font-medium">Vers</label>
-          <select id="qaTo" class="input-field mt-1">${budgetOpts}${potOpts}</select>
+          <select id="qaTo" class="input-field mt-1">
+            <optgroup label="Budgets">${budgetOpts}</optgroup>
+            ${potOpts ? `<optgroup label="Épargne">${potOpts}</optgroup>` : ''}
+            ${debtToOpts}
+          </select>
         </div>
       </div>
 
@@ -725,8 +1156,12 @@ function openQuickAddModal(tab = 'expense', presetBudgetId = null) {
     </form>
   `);
 
-  window._qaCats = { expense: expenseCats, income: incomeCats };
+  window._qaCats = {
+    expense: state.categories.filter(c => c.type === 'expense'),
+    income: state.categories.filter(c => c.type === 'income')
+  };
   switchQATab(tab);
+  setTimeout(() => document.getElementById('qaAmount')?.focus(), 50);
 }
 
 function switchQATab(tab) {
@@ -745,7 +1180,7 @@ function switchQATab(tab) {
   if (!isTransfer) {
     const list = window._qaCats[tab] || [];
     document.getElementById('qaCatChips').innerHTML = list.map(c =>
-      `<button type="button" onclick="document.getElementById('qaCategory').value='${esc(c.name)}'" class="px-2.5 py-1 rounded-lg text-xs card-soft hover:opacity-80">${esc(c.name)}</button>`
+      `<button type="button" data-cat="${esc(c.name)}" onclick="document.getElementById('qaCategory').value=this.dataset.cat" class="px-2.5 py-1 rounded-lg text-xs card-soft hover:opacity-80">${esc(c.name)}</button>`
     ).join('');
   }
 }
@@ -753,29 +1188,29 @@ function switchQATab(tab) {
 async function submitQuickAdd(e) {
   e.preventDefault();
   const type = document.getElementById('qaType').value;
-  const amount = Math.round(Number(document.getElementById('qaAmount').value) * 100) / 100;
+  const amount = round2(parseNum(document.getElementById('qaAmount').value));
+  if (isNaN(amount) || amount === 0) { toast('Entre un montant valide (différent de 0)'); return; }
   const date = document.getElementById('qaDate').value;
   const note = document.getElementById('qaNote').value.trim();
   const wsId = state.workspace.id;
+  const touched = { budgets: new Set(), pots: new Set(), debts: new Set() };
 
   if (type === 'expense' || type === 'income') {
     const budgetId = document.getElementById('qaBudgetId').value;
     const catName = document.getElementById('qaCategory').value.trim() || (type === 'income' ? 'Revenu' : 'Autre');
     const badge = document.getElementById('qaBadge').value.trim();
 
-    // Enregistrer la nouvelle étiquette si elle n'existe pas encore
     if (catName && !state.categories.some(c => c.name.toLowerCase() === catName.toLowerCase() && c.type === type)) {
       await sb.from('categories').insert({ workspace_id: wsId, name: catName, type });
     }
 
-    const budget = state.budgets.find(b => b.id === budgetId);
-    const newBal = Number(budget.balance) + (type === 'income' ? amount : -amount);
-
-    await sb.from('transactions').insert({
+    const tx = {
       workspace_id: wsId, type, amount, budget_id: budgetId,
       category_name: catName, tag_badge: badge || null, note: note || null, date
-    });
-    await sb.from('budgets').update({ balance: newBal }).eq('id', budgetId);
+    };
+    await sb.from('transactions').insert(tx);
+    applyTxDeltaInMemory(tx, 1, touched);
+    await flushTouched(touched);
     toast(type === 'income' ? 'Revenu ajouté' : 'Dépense notée');
   } else {
     const fromVal = document.getElementById('qaFrom').value;
@@ -784,37 +1219,52 @@ async function submitQuickAdd(e) {
     const [fKind, fId] = fromVal.split(':');
     const [tKind, tId] = toVal.split(':');
 
-    if (fKind === 'b' && tKind === 'b') {
-      const fb = state.budgets.find(b => b.id === fId);
-      const tb = state.budgets.find(b => b.id === tId);
-      await sb.from('budgets').update({ balance: Number(fb.balance) - amount }).eq('id', fId);
-      await sb.from('budgets').update({ balance: Number(tb.balance) + amount }).eq('id', tId);
-      await sb.from('transactions').insert({
-        workspace_id: wsId, type: 'transfer', amount, budget_id: fId, to_budget_id: tId, note: note || null, date
-      });
+    if (fKind === 'b' && tKind === 'd') {
+      // Transfert depuis un budget pour rembourser une dette !
+      const d = state.debts.find(x => x.id === tId);
+      const tx = d.kind === 'to_myself'
+        ? { workspace_id: wsId, type: 'savings_in', amount, budget_id: fId, savings_pot_id: d.savings_pot_id || null, debt_id: d.id, category_name: 'Remboursement épargne', note: note || d.label, date }
+        : { workspace_id: wsId, type: 'expense', amount, budget_id: fId, debt_id: d.id, category_name: 'Remboursement dette', note: note || d.label, date };
+      await sb.from('transactions').insert(tx);
+      applyTxDeltaInMemory(tx, 1, touched);
+      await flushTouched(touched);
+      toast('Remboursement de dette effectué');
+    } else if (fKind === 'd' && tKind === 'b') {
+      // On me rembourse une dette directement vers un budget !
+      const d = state.debts.find(x => x.id === fId);
+      const tx = { workspace_id: wsId, type: 'income', amount, budget_id: tId, debt_id: d.id, category_name: 'Remboursement', note: note || d.label, date };
+      await sb.from('transactions').insert(tx);
+      applyTxDeltaInMemory(tx, 1, touched);
+      await flushTouched(touched);
+      toast('Remboursement reçu');
+    } else if (fKind === 'b' && tKind === 'b') {
+      const tx = { workspace_id: wsId, type: 'transfer', amount, budget_id: fId, to_budget_id: tId, note: note || null, date };
+      await sb.from('transactions').insert(tx);
+      applyTxDeltaInMemory(tx, 1, touched);
+      await flushTouched(touched);
+      toast('Transfert effectué');
     } else if (fKind === 'b' && tKind === 's') {
-      const fb = state.budgets.find(b => b.id === fId);
-      const tp = state.savingsPots.find(p => p.id === tId);
-      await sb.from('budgets').update({ balance: Number(fb.balance) - amount }).eq('id', fId);
-      await sb.from('savings_pots').update({ balance: Number(tp.balance) + amount }).eq('id', tId);
-      await sb.from('transactions').insert({
-        workspace_id: wsId, type: 'savings_in', amount, budget_id: fId, savings_pot_id: tId, note: note || null, date
-      });
+      const tx = { workspace_id: wsId, type: 'savings_in', amount, budget_id: fId, savings_pot_id: tId, note: note || null, date };
+      await sb.from('transactions').insert(tx);
+      applyTxDeltaInMemory(tx, 1, touched);
+      await flushTouched(touched);
+      toast('Transféré vers l\'épargne');
     } else if (fKind === 's' && tKind === 'b') {
-      const fp = state.savingsPots.find(p => p.id === fId);
-      const tb = state.budgets.find(b => b.id === tId);
-      await sb.from('savings_pots').update({ balance: Number(fp.balance) - amount }).eq('id', fId);
-      await sb.from('budgets').update({ balance: Number(tb.balance) + amount }).eq('id', tId);
-      await sb.from('transactions').insert({
-        workspace_id: wsId, type: 'savings_out', amount, budget_id: tId, savings_pot_id: fId, note: note || null, date
-      });
-    } else {
+      const tx = { workspace_id: wsId, type: 'savings_out', amount, budget_id: tId, savings_pot_id: fId, note: note || null, date };
+      await sb.from('transactions').insert(tx);
+      applyTxDeltaInMemory(tx, 1, touched);
+      await flushTouched(touched);
+      toast('Retiré de l\'épargne');
+    } else if (fKind === 's' && tKind === 's') {
       const fp = state.savingsPots.find(p => p.id === fId);
       const tp = state.savingsPots.find(p => p.id === tId);
-      await sb.from('savings_pots').update({ balance: Number(fp.balance) - amount }).eq('id', fId);
-      await sb.from('savings_pots').update({ balance: Number(tp.balance) + amount }).eq('id', tId);
+      await sb.from('savings_pots').update({ balance: round2(Number(fp.balance) - amount) }).eq('id', fId);
+      await sb.from('savings_pots').update({ balance: round2(Number(tp.balance) + amount) }).eq('id', tId);
+      toast('Transfert entre cagnottes effectué');
+    } else {
+      toast('Combinaison non prise en charge');
+      return;
     }
-    toast('Transfert effectué');
   }
 
   closeModal();
@@ -822,14 +1272,195 @@ async function submitQuickAdd(e) {
 }
 
 /* =====================================================================
-   DÉTAIL & GESTION D'UN BUDGET (JAUGE, €/JOUR, STATS, HISTORIQUE)
+   MODIFIER OU SUPPRIMER N'IMPORTE QUELLE OPÉRATION + HISTORIQUE GLOBAL
+   ===================================================================== */
+function openEditTransactionModal(txId, returnTo = null) {
+  const t = state.transactions.find(x => x.id === txId);
+  if (!t) return;
+
+  const budgetOpts = (sel) => state.budgets.map(b =>
+    `<option value="${b.id}" ${b.id === sel ? 'selected' : ''}>${esc(b.icon)} ${esc(b.name)}</option>`
+  ).join('');
+  const potOpts = (sel) => `<option value="">Aucune</option>` + state.savingsPots.map(p =>
+    `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.icon)} ${esc(p.name)}</option>`
+  ).join('');
+
+  const typeLabels = {
+    expense: 'Dépense',
+    income: 'Revenu',
+    transfer: 'Transfert entre budgets',
+    savings_in: 'Vers épargne',
+    savings_out: 'Depuis épargne'
+  };
+
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">Modifier : ${typeLabels[t.type] || t.type}</h3>
+      <button onclick="${returnTo || 'closeModal()'}" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+
+    <form onsubmit="saveEditedTransaction(event,'${t.id}','${esc(returnTo || '')}')" class="space-y-3">
+      <div>
+        <label class="text-xs muted font-medium">Montant (€)</label>
+        <div class="mt-1">${signedInputHtml('etAmount', t.amount, '0,00', 'text-xl font-bold text-center')}</div>
+      </div>
+
+      ${(t.type === 'expense' || t.type === 'income') ? `
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs muted">Type</label>
+            <select id="etType" class="input-field mt-1 text-sm">
+              <option value="expense" ${t.type==='expense'?'selected':''}>Dépense</option>
+              <option value="income"  ${t.type==='income'?'selected':''}>Revenu</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs muted">Budget</label>
+            <select id="etBudget" class="input-field mt-1 text-sm">${budgetOpts(t.budget_id)}</select>
+          </div>
+        </div>
+        <div>
+          <label class="text-xs muted">Étiquette</label>
+          <input id="etCat" value="${esc(t.category_name || '')}" class="input-field mt-1 text-sm" />
+        </div>` : `<input type="hidden" id="etType" value="${t.type}" />`}
+
+      ${t.type === 'transfer' ? `
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs muted">Depuis</label>
+            <select id="etBudget" class="input-field mt-1 text-sm">${budgetOpts(t.budget_id)}</select>
+          </div>
+          <div>
+            <label class="text-xs muted">Vers</label>
+            <select id="etToBudget" class="input-field mt-1 text-sm">${budgetOpts(t.to_budget_id)}</select>
+          </div>
+        </div>` : ''}
+
+      ${(t.type === 'savings_in' || t.type === 'savings_out') ? `
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs muted">Budget</label>
+            <select id="etBudget" class="input-field mt-1 text-sm">${budgetOpts(t.budget_id)}</select>
+          </div>
+          <div>
+            <label class="text-xs muted">Cagnotte épargne</label>
+            <select id="etPot" class="input-field mt-1 text-sm">${potOpts(t.savings_pot_id)}</select>
+          </div>
+        </div>` : ''}
+
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-xs muted">Date</label>
+          <input id="etDate" type="date" value="${t.date}" required class="input-field mt-1 text-sm" />
+        </div>
+        <div>
+          <label class="text-xs muted">Pastille</label>
+          <input id="etBadge" value="${esc(t.tag_badge || '')}" class="input-field mt-1 text-sm" placeholder="Ex : Revolut" />
+        </div>
+      </div>
+
+      <div>
+        <label class="text-xs muted">Note</label>
+        <input id="etNote" value="${esc(t.note || '')}" class="input-field mt-1 text-sm" />
+      </div>
+
+      <div class="flex gap-2 pt-2">
+        <button type="button" onclick="deleteTransaction('${t.id}','${esc(returnTo || '')}')" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer</button>
+        <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">Enregistrer</button>
+      </div>
+    </form>
+  `);
+}
+
+async function saveEditedTransaction(e, txId, returnTo) {
+  e.preventDefault();
+  const oldTx = state.transactions.find(x => x.id === txId);
+  if (!oldTx) return;
+  const amount = round2(parseNum(document.getElementById('etAmount').value));
+  if (isNaN(amount) || amount === 0) { toast('Montant invalide'); return; }
+
+  const newTx = {
+    type: document.getElementById('etType').value,
+    amount,
+    budget_id: document.getElementById('etBudget')?.value || oldTx.budget_id,
+    to_budget_id: document.getElementById('etToBudget')?.value || (oldTx.type === 'transfer' ? oldTx.to_budget_id : null),
+    savings_pot_id: document.getElementById('etPot') ? (document.getElementById('etPot').value || null) : oldTx.savings_pot_id,
+    category_name: document.getElementById('etCat') ? (document.getElementById('etCat').value.trim() || null) : oldTx.category_name,
+    tag_badge: document.getElementById('etBadge').value.trim() || null,
+    note: document.getElementById('etNote').value.trim() || null,
+    date: document.getElementById('etDate').value,
+    debt_id: oldTx.debt_id || null
+  };
+
+  const touched = { budgets: new Set(), pots: new Set(), debts: new Set() };
+  applyTxDeltaInMemory(oldTx, -1, touched);
+  applyTxDeltaInMemory(newTx, 1, touched);
+
+  await sb.from('transactions').update(newTx).eq('id', txId);
+  await flushTouched(touched);
+  await loadAllData();
+  toast('Opération modifiée');
+  if (returnTo) eval(returnTo);
+  else closeModal();
+}
+
+async function deleteTransaction(txId, returnTo = '') {
+  if (!confirm('Supprimer cette opération et réajuster les soldes ?')) return;
+  const oldTx = state.transactions.find(x => x.id === txId);
+  if (!oldTx) return;
+
+  const touched = { budgets: new Set(), pots: new Set(), debts: new Set() };
+  applyTxDeltaInMemory(oldTx, -1, touched);
+  await sb.from('transactions').delete().eq('id', txId);
+  await flushTouched(touched);
+  await loadAllData();
+  toast('Opération supprimée');
+  if (returnTo) eval(returnTo);
+  else closeModal();
+}
+
+function openHistoryModal(filter = 'all') {
+  const list = state.transactions.filter(t => filter === 'all' ? true : t.type === filter).slice(0, 60);
+  const rows = list.map(t => {
+    const b = state.budgets.find(x => x.id === t.budget_id);
+    const sign = (t.type === 'income' || t.type === 'savings_out') ? '+' : (t.type === 'transfer' ? '⇄ ' : '-');
+    const title = t.category_name || (t.type === 'transfer' ? 'Transfert' : (t.type === 'savings_in' ? 'Vers épargne' : 'Depuis épargne'));
+    return `
+      <div onclick="openEditTransactionModal('${t.id}', 'openHistoryModal(\\'${filter}\\')')" class="flex items-center justify-between py-2.5 border-b last:border-0 text-sm cursor-pointer" style="border-color: var(--border);">
+        <div class="min-w-0 pr-2">
+          <div class="font-medium truncate">
+            ${esc(title)}
+            ${t.tag_badge ? `<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded card-soft muted">${esc(t.tag_badge)}</span>` : ''}
+          </div>
+          <div class="text-[11px] muted truncate">${t.date}${b ? ' • ' + esc(b.name) : ''}${t.note ? ' • ' + esc(t.note) : ''}</div>
+        </div>
+        <div class="font-semibold shrink-0 ${sign === '+' ? 'text-emerald-700' : ''}">${sign}${fmtMoney(t.amount)}</div>
+      </div>`;
+  }).join('');
+
+  openModal(`
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-lg">Historique <span class="text-xs font-normal muted">(clic = modifier)</span></h3>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+    <div class="flex gap-1 mb-3 overflow-x-auto no-scrollbar text-xs">
+      ${[['all','Tout'],['expense','Dépenses'],['income','Revenus'],['transfer','Transferts'],['savings_in','Épargne']].map(([k,lbl]) =>
+        `<button onclick="openHistoryModal('${k}')" class="px-2.5 py-1.5 rounded-lg shrink-0 ${filter===k?'accent-bg':'card-soft muted'}">${lbl}</button>`
+      ).join('')}
+    </div>
+    <div>${rows || '<div class="text-xs muted text-center py-6">Aucune opération trouvée.</div>'}</div>
+  `);
+}
+
+/* =====================================================================
+   DÉTAIL & GESTION D'UN BUDGET (+ DÉPENSE, + REVENU, TRANSFERT, PLANIFIÉ)
    ===================================================================== */
 function openBudgetDetail(budgetId) {
   const b = state.budgets.find(x => x.id === budgetId);
   if (!b) return;
   const cycle = getCycleRange(state.workspace.payday, 0);
   const bal = Number(b.balance);
-  const perDay = bal > 0 ? bal / cycle.daysLeft : 0;
+  const perDay = bal / cycle.daysLeft;
 
   const cycleTx = state.transactions.filter(t =>
     t.date >= cycle.startISO && t.date <= cycle.endISO &&
@@ -839,14 +1470,13 @@ function openBudgetDetail(budgetId) {
     .filter(t => t.type === 'expense' && t.budget_id === budgetId)
     .reduce((s, t) => s + Number(t.amount), 0);
 
-  // Référence pour la jauge : objectif mensuel défini OU (solde actuel + dépensé sur le cycle)
-  const refCap = Number(b.monthly_target) > 0 ? Number(b.monthly_target) : Math.max(1, bal + spentCycle);
+  const refCap = Number(b.monthly_target) > 0 ? Number(b.monthly_target) : Math.max(1, Math.max(0, bal) + Math.max(0, spentCycle));
   const remainPct = Math.min(100, Math.max(0, Math.round((bal / refCap) * 100)));
   const timeLeftPct = Math.round((cycle.daysLeft / cycle.totalDays) * 100);
 
   const recentTx = state.transactions
     .filter(t => t.budget_id === budgetId || t.to_budget_id === budgetId)
-    .slice(0, 20);
+    .slice(0, 25);
 
   const txHtml = recentTx.map(t => {
     let sign = '-';
@@ -861,18 +1491,15 @@ function openBudgetDetail(budgetId) {
       title = 'Vers épargne';
     }
     return `
-      <div class="flex items-center justify-between py-2 border-b last:border-0 text-sm" style="border-color: var(--border);">
+      <div onclick="openEditTransactionModal('${t.id}', 'openBudgetDetail(\\'${budgetId}\\')')" class="flex items-center justify-between py-2 border-b last:border-0 text-sm cursor-pointer" style="border-color: var(--border);">
         <div class="min-w-0 pr-2">
           <div class="font-medium truncate">
             ${esc(title)}
             ${t.tag_badge ? `<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded card-soft muted">${esc(t.tag_badge)}</span>` : ''}
           </div>
-          <div class="text-[11px] muted">${t.date}${t.note ? ' • ' + esc(t.note) : ''}</div>
+          <div class="text-[11px] muted truncate">${t.date}${t.note ? ' • ' + esc(t.note) : ''}</div>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <span class="font-semibold ${sign === '+' ? 'text-emerald-700' : ''}">${sign}${fmtMoney(t.amount)}</span>
-          <button onclick="deleteTransaction('${t.id}','${budgetId}')" class="text-xs muted px-1">🗑️</button>
-        </div>
+        <span class="font-semibold shrink-0 ${sign === '+' ? 'text-emerald-700' : ''}">${sign}${fmtMoney(t.amount)}</span>
       </div>`;
   }).join('');
 
@@ -891,14 +1518,14 @@ function openBudgetDetail(budgetId) {
       </div>
     </div>
 
-    <div class="grid grid-cols-2 gap-2.5 mb-4">
+    <div class="grid grid-cols-2 gap-2.5 mb-3">
       <div class="card-soft rounded-2xl p-3">
         <div class="text-[11px] muted">Solde réel</div>
         <div class="text-xl font-bold mt-0.5">${fmtMoney(bal)}</div>
       </div>
       <div class="card-soft rounded-2xl p-3">
         <div class="text-[11px] muted">Disponible / jour (${cycle.daysLeft} j)</div>
-        <div class="text-xl font-bold mt-0.5 accent-text">${fmtMoney(perDay)}</div>
+        <div class="text-xl font-bold mt-0.5 accent-text">${fmtMoney(Math.max(0, perDay))}</div>
       </div>
     </div>
 
@@ -911,82 +1538,41 @@ function openBudgetDetail(budgetId) {
         <div class="h-full rounded-full transition-all" style="width:${remainPct}%; background:${colorHex(b.color_key)};"></div>
         <div title="Temps restant dans le cycle" class="absolute top-0 bottom-0 w-0.5 bg-black/40" style="left:${timeLeftPct}%;"></div>
       </div>
-      <div class="text-[10px] muted mt-1">Le petit trait indique la part de temps restante avant la prochaine paie (${timeLeftPct}%).</div>
     </div>
 
-    <div class="flex gap-2 mb-4">
-      <button onclick="openQuickAddModal('expense','${b.id}')" class="flex-1 py-2.5 rounded-xl text-xs font-semibold accent-bg">+ Dépense</button>
-      <button onclick="openQuickAddModal('transfer','${b.id}')" class="flex-1 py-2.5 rounded-xl text-xs font-semibold card-soft">⇄ Transférer</button>
+    <div class="grid grid-cols-2 gap-2 mb-4">
+      <button onclick="openQuickAddModal('expense','${b.id}')" class="py-2.5 rounded-xl text-xs font-semibold accent-bg">+ Dépense</button>
+      <button onclick="openQuickAddModal('income','${b.id}')" class="py-2.5 rounded-xl text-xs font-semibold text-white" style="background:#4F6D61;">+ Revenu</button>
+      <button onclick="openQuickAddModal('transfer','${b.id}')" class="py-2 rounded-xl text-xs font-semibold card-soft">⇄ Transférer</button>
+      <button onclick="openScheduledForm(null, '${b.id}', 'income')" class="py-2 rounded-xl text-xs font-semibold card-soft">📅 Programmer</button>
     </div>
 
     <div class="mb-4">
       <div class="text-xs font-bold uppercase tracking-wider muted mb-2">Répartition sur ce cycle</div>
-      <div class="h-40 flex items-center justify-center">
-        <canvas id="budgetMiniChart"></canvas>
-      </div>
+      <div class="h-36 flex items-center justify-center"><canvas id="budgetMiniChart"></canvas></div>
     </div>
 
     <div>
-      <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Dernières opérations</div>
+      <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Opérations <span class="font-normal">(clic = modifier)</span></div>
       <div>${txHtml || '<div class="text-xs muted py-3 text-center">Aucune opération sur ce budget.</div>'}</div>
     </div>
   `);
 
-  // Mini graphique par étiquette pour ce budget
   const byCat = {};
-  cycleTx.filter(t => t.type === 'expense' && t.budget_id === budgetId).forEach(t => {
+  cycleTx.filter(t => t.type === 'expense' && t.budget_id === budgetId && Number(t.amount) > 0).forEach(t => {
     const k = t.category_name || 'Autre';
     byCat[k] = (byCat[k] || 0) + Number(t.amount);
   });
   const labels = Object.keys(byCat);
   if (labels.length > 0) {
-    const ctx = document.getElementById('budgetMiniChart');
-    state.charts.push(new Chart(ctx, {
+    state.charts.push(new Chart(document.getElementById('budgetMiniChart'), {
       type: 'doughnut',
-      data: {
-        labels,
-        datasets: [{ data: Object.values(byCat), backgroundColor: PALETTE.map(p => p.hex), borderWidth: 0 }]
-      },
+      data: { labels, datasets: [{ data: Object.values(byCat), backgroundColor: PALETTE.map(p => p.hex), borderWidth: 0 }] },
       options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { boxWidth: 10, font: { size: 11 } } } } }
     }));
   } else {
     document.getElementById('budgetMiniChart').parentElement.innerHTML = '<div class="text-xs muted">Pas encore de dépense sur ce cycle.</div>';
   }
-}
-
-async function deleteTransaction(txId, reopenBudgetId = null) {
-  if (!confirm('Supprimer cette opération et ajuster le solde ?')) return;
-  const t = state.transactions.find(x => x.id === txId);
-  if (!t) return;
-  const amt = Number(t.amount);
-
-  if (t.type === 'expense' && t.budget_id) {
-    const b = state.budgets.find(x => x.id === t.budget_id);
-    if (b) await sb.from('budgets').update({ balance: Number(b.balance) + amt }).eq('id', b.id);
-  } else if (t.type === 'income' && t.budget_id) {
-    const b = state.budgets.find(x => x.id === t.budget_id);
-    if (b) await sb.from('budgets').update({ balance: Number(b.balance) - amt }).eq('id', b.id);
-  } else if (t.type === 'transfer' && t.budget_id && t.to_budget_id) {
-    const fb = state.budgets.find(x => x.id === t.budget_id);
-    const tb = state.budgets.find(x => x.id === t.to_budget_id);
-    if (fb) await sb.from('budgets').update({ balance: Number(fb.balance) + amt }).eq('id', fb.id);
-    if (tb) await sb.from('budgets').update({ balance: Number(tb.balance) - amt }).eq('id', tb.id);
-  } else if (t.type === 'savings_in') {
-    const b = state.budgets.find(x => x.id === t.budget_id);
-    const p = state.savingsPots.find(x => x.id === t.savings_pot_id);
-    if (b) await sb.from('budgets').update({ balance: Number(b.balance) + amt }).eq('id', b.id);
-    if (p) await sb.from('savings_pots').update({ balance: Number(p.balance) - amt }).eq('id', p.id);
-  } else if (t.type === 'savings_out') {
-    const b = state.budgets.find(x => x.id === t.budget_id);
-    const p = state.savingsPots.find(x => x.id === t.savings_pot_id);
-    if (b) await sb.from('budgets').update({ balance: Number(b.balance) - amt }).eq('id', b.id);
-    if (p) await sb.from('savings_pots').update({ balance: Number(p.balance) + amt }).eq('id', p.id);
-  }
-
-  await sb.from('transactions').delete().eq('id', txId);
-  await loadAllData();
-  toast('Opération supprimée');
-  if (reopenBudgetId) openBudgetDetail(reopenBudgetId);
 }
 
 function openBudgetForm(budgetId = null) {
@@ -1001,7 +1587,7 @@ function openBudgetForm(budgetId = null) {
     </button>`).join('');
 
   const iconBtns = ICONS.map(ic => `
-    <button type="button" onclick="document.getElementById('bfIcon').value='${ic}'" class="w-9 h-9 rounded-lg card-soft text-lg">${ic}</button>
+    <button type="button" data-ic="${esc(ic)}" onclick="document.getElementById('bfIcon').value=this.dataset.ic" class="w-9 h-9 rounded-lg card-soft text-lg shrink-0">${ic}</button>
   `).join('');
 
   openModal(`
@@ -1023,14 +1609,14 @@ function openBudgetForm(budgetId = null) {
       </div>
       <div class="flex gap-1.5 overflow-x-auto no-scrollbar py-1">${iconBtns}</div>
 
-      <div class="grid grid-cols-2 gap-2.5">
+      <div class="space-y-2">
         <div>
-          <label class="text-xs muted">Solde actuel (€)</label>
-          <input id="bfBalance" type="number" step="0.01" inputmode="decimal" value="${b ? b.balance : 0}" class="input-field mt-1" />
+          <label class="text-xs muted">Solde actuel (€ — négatif autorisé)</label>
+          <div class="mt-1">${signedInputHtml('bfBalance', b ? b.balance : 0, '0,00')}</div>
         </div>
         <div>
-          <label class="text-xs muted">Repère mensuel (jauge)</label>
-          <input id="bfTarget" type="number" step="0.01" inputmode="decimal" value="${b ? b.monthly_target : 0}" class="input-field mt-1" placeholder="Optionnel" />
+          <label class="text-xs muted">Repère mensuel pour la jauge (€, optionnel)</label>
+          <input id="bfTarget" type="text" inputmode="decimal" value="${b ? b.monthly_target : 0}" class="input-field mt-1" placeholder="0" />
         </div>
       </div>
 
@@ -1061,23 +1647,23 @@ function selectFormColor(key) {
 
 async function saveBudget(e, budgetId) {
   e.preventDefault();
+  const bal = parseNum(document.getElementById('bfBalance').value);
+  const tgt = parseNum(document.getElementById('bfTarget').value);
   const payload = {
     workspace_id: state.workspace.id,
     name: document.getElementById('bfName').value.trim(),
     icon: document.getElementById('bfIcon').value.trim() || '🍂',
     color_key: document.getElementById('bfColor').value,
-    balance: Number(document.getElementById('bfBalance').value || 0),
-    monthly_target: Number(document.getElementById('bfTarget').value || 0),
+    balance: isNaN(bal) ? 0 : round2(bal),
+    monthly_target: isNaN(tgt) ? 0 : round2(tgt),
     is_default_income: document.getElementById('bfDefaultIncome').checked
   };
 
   if (payload.is_default_income) {
     await sb.from('budgets').update({ is_default_income: false }).eq('workspace_id', state.workspace.id);
   }
-
-  if (budgetId) {
-    await sb.from('budgets').update(payload).eq('id', budgetId);
-  } else {
+  if (budgetId) await sb.from('budgets').update(payload).eq('id', budgetId);
+  else {
     payload.sort_order = state.budgets.length;
     await sb.from('budgets').insert(payload);
   }
@@ -1095,31 +1681,41 @@ async function deleteBudget(id) {
 }
 
 /* =====================================================================
-   ÉPARGNE : OBJECTIF ANNUEL, CAGNOTTES & GRAPHIQUE D'ÉVOLUTION
+   ÉPARGNE : SOLDE DIRECT, OBJECTIF MENSUEL/ANNUEL, ON/OFF, GRAPHIQUE
    ===================================================================== */
 function openSavingsDetail() {
   const year = new Date().getFullYear();
+  const goalEnabled = state.workspace.savings_goal_enabled !== false;
+
   const potsHtml = state.savingsPots.map(p => {
-    const pct = Number(p.target) > 0 ? Math.min(100, Math.round((Number(p.balance)/Number(p.target))*100)) : 0;
+    const pct = Number(p.target) > 0 ? Math.min(100, Math.max(0, Math.round((Number(p.balance)/Number(p.target))*100))) : 0;
     return `
-      <div class="card-soft rounded-2xl p-3 space-y-1.5">
+      <div class="card-soft rounded-2xl p-3 space-y-2">
         <div class="flex items-center justify-between">
           <div class="font-semibold text-sm">${esc(p.icon)} ${esc(p.name)}</div>
-          <div class="flex items-center gap-2">
-            <span class="font-bold">${fmtMoney(p.balance)}</span>
-            <button onclick="openSavingsPotForm('${p.id}')" class="text-xs muted">✏️</button>
-          </div>
+          <button onclick="openSavingsPotForm('${p.id}')" class="text-xs muted px-2 py-0.5 rounded-lg card">Modifier ✏️</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <div class="flex-1">${signedInputHtml('potDirect_' + p.id, p.balance, 'Solde actuel', 'text-sm font-bold py-1.5')}</div>
+          <button onclick="quickUpdatePotBalance('${p.id}')" class="px-3 py-2 rounded-xl text-xs font-semibold accent-bg shrink-0">Mettre à jour</button>
         </div>
         ${Number(p.target) > 0 ? `
-          <div class="h-2 rounded-full bg-black/10 overflow-hidden">
+          <div class="h-1.5 rounded-full bg-black/10 overflow-hidden">
             <div class="h-full rounded-full" style="width:${pct}%; background:${colorHex(p.color_key)};"></div>
           </div>
           <div class="text-[11px] muted flex justify-between">
-            <span>Objectif : ${fmtMoney(p.target)}</span>
+            <span>Objectif cagnotte : ${fmtMoney(p.target)}</span>
             <span>${pct}%</span>
           </div>` : ''}
       </div>`;
   }).join('');
+
+  const recentSavTx = state.transactions.filter(t => t.type === 'savings_in' || t.type === 'savings_out').slice(0, 8);
+  const savTxHtml = recentSavTx.map(t => `
+    <div onclick="openEditTransactionModal('${t.id}', 'openSavingsDetail()')" class="flex justify-between items-center py-1.5 border-b last:border-0 text-xs cursor-pointer" style="border-color: var(--border);">
+      <span class="truncate pr-2">${t.date} • ${esc(t.note || (t.type==='savings_in'?'Versement':'Retrait'))}</span>
+      <span class="font-semibold shrink-0 ${t.type==='savings_in'?'text-emerald-700':''}">${t.type==='savings_in'?'+':'-'}${fmtMoney(t.amount)}</span>
+    </div>`).join('');
 
   openModal(`
     <div class="flex items-center justify-between mb-4">
@@ -1127,30 +1723,54 @@ function openSavingsDetail() {
       <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
     </div>
 
-    <div class="card-soft rounded-2xl p-3.5 mb-4">
-      <label class="text-xs muted font-medium">Objectif annuel ${year} (€)</label>
-      <div class="flex gap-2 mt-1">
-        <input id="svGoalInput" type="number" step="50" inputmode="decimal" value="${state.workspace.annual_savings_goal}" class="input-field text-sm" />
-        <button onclick="saveAnnualGoal()" class="px-4 rounded-xl text-xs font-semibold accent-bg">OK</button>
+    <div class="card-soft rounded-2xl p-3.5 mb-4 space-y-3">
+      <label class="flex items-center justify-between cursor-pointer">
+        <span class="text-xs font-semibold">Activer les objectifs d'épargne</span>
+        <input id="svGoalEnabled" type="checkbox" ${goalEnabled ? 'checked' : ''} onchange="toggleSavingsGoalEnabled(this.checked)" class="w-4 h-4" />
+      </label>
+
+      <div id="svGoalsFields" class="${goalEnabled ? '' : 'hidden'} space-y-2.5 pt-2 border-t" style="border-color: var(--border);">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[11px] muted font-medium">Objectif mensuel (€/mois)</label>
+            <input id="svMonthlyInput" type="text" inputmode="decimal" value="${state.workspace.monthly_savings_goal ?? 0}" class="input-field mt-1 text-sm" />
+          </div>
+          <div>
+            <label class="text-[11px] muted font-medium">Objectif annuel ${year} (€)</label>
+            <input id="svAnnualInput" type="text" inputmode="decimal" value="${state.workspace.annual_savings_goal ?? 0}" class="input-field mt-1 text-sm" />
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex gap-1.5 text-[11px]">
+            <button type="button" onclick="syncSavingsGoals('toAnnual')" class="px-2 py-1 rounded-lg card muted">Mensuel ×12</button>
+            <button type="button" onclick="syncSavingsGoals('toMonthly')" class="px-2 py-1 rounded-lg card muted">Annuel ÷12</button>
+          </div>
+          <button onclick="saveSavingsGoals()" class="px-4 py-1.5 rounded-xl text-xs font-semibold accent-bg">Enregistrer</button>
+        </div>
       </div>
     </div>
 
     <div class="mb-4">
-      <div class="text-xs font-bold uppercase tracking-wider muted mb-2">Évolution nette par mois (${year})</div>
-      <div class="h-44"><canvas id="savingsChart"></canvas></div>
+      <div class="text-xs font-bold uppercase tracking-wider muted mb-2">Mouvements nets par mois (${year})</div>
+      <div class="h-36"><canvas id="savingsChart"></canvas></div>
     </div>
 
     <div class="flex items-center justify-between mb-2">
-      <div class="text-xs font-bold uppercase tracking-wider muted">Mes cagnottes</div>
+      <div class="text-xs font-bold uppercase tracking-wider muted">Mes cagnottes <span class="font-normal">(solde modifiable)</span></div>
       <div class="flex gap-1.5">
         <button onclick="openQuickAddModal('transfer')" class="text-xs px-2.5 py-1 rounded-lg card-soft">⇄ Transférer</button>
         <button onclick="openSavingsPotForm()" class="text-xs px-2.5 py-1 rounded-lg accent-bg">+ Cagnotte</button>
       </div>
     </div>
-    <div class="space-y-2">${potsHtml || '<div class="text-xs muted text-center py-3">Crée ta première cagnotte (Voyage, Gros achat...).</div>'}</div>
+    <div class="space-y-2.5 mb-4">${potsHtml || '<div class="text-xs muted text-center py-3">Crée ta première cagnotte pour y entrer ton épargne actuelle.</div>'}</div>
+
+    ${recentSavTx.length > 0 ? `
+      <div>
+        <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Derniers transferts <span class="font-normal">(clic = modifier)</span></div>
+        <div>${savTxHtml}</div>
+      </div>` : ''}
   `);
 
-  // Graphique des mouvements nets d'épargne sur les 12 mois de l'année
   const months = ['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Aoû','Sep','Oct','Nov','Déc'];
   const netByMonth = new Array(12).fill(0);
   state.transactions.forEach(t => {
@@ -1159,28 +1779,54 @@ function openSavingsDetail() {
       netByMonth[mIdx] += (t.type === 'savings_in' ? Number(t.amount) : -Number(t.amount));
     }
   });
-
   state.charts.push(new Chart(document.getElementById('savingsChart'), {
     type: 'bar',
     data: {
       labels: months,
-      datasets: [{
-        label: 'Net épargné (€)',
-        data: netByMonth,
-        backgroundColor: netByMonth.map(v => v >= 0 ? '#4F6D61' : '#B56E58'),
-        borderRadius: 6
-      }]
+      datasets: [{ data: netByMonth, backgroundColor: netByMonth.map(v => v >= 0 ? '#4F6D61' : '#B56E58'), borderRadius: 6 }]
     },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
   }));
 }
 
-async function saveAnnualGoal() {
-  const val = Number(document.getElementById('svGoalInput').value || 0);
-  await sb.from('workspaces').update({ annual_savings_goal: val }).eq('id', state.workspace.id);
-  state.workspace.annual_savings_goal = val;
+function syncSavingsGoals(dir) {
+  if (dir === 'toAnnual') {
+    const m = parseNum(document.getElementById('svMonthlyInput').value) || 0;
+    document.getElementById('svAnnualInput').value = round2(m * 12);
+  } else {
+    const a = parseNum(document.getElementById('svAnnualInput').value) || 0;
+    document.getElementById('svMonthlyInput').value = round2(a / 12);
+  }
+}
+
+async function toggleSavingsGoalEnabled(enabled) {
+  document.getElementById('svGoalsFields').classList.toggle('hidden', !enabled);
+  state.workspace.savings_goal_enabled = enabled;
+  await sb.from('workspaces').update({ savings_goal_enabled: enabled }).eq('id', state.workspace.id);
   renderAll();
-  toast('Objectif annuel mis à jour');
+  toast(enabled ? 'Objectifs activés' : 'Objectifs désactivés');
+}
+
+async function saveSavingsGoals() {
+  const m = parseNum(document.getElementById('svMonthlyInput').value);
+  const a = parseNum(document.getElementById('svAnnualInput').value);
+  const payload = {
+    monthly_savings_goal: isNaN(m) ? 0 : round2(m),
+    annual_savings_goal: isNaN(a) ? 0 : round2(a)
+  };
+  await sb.from('workspaces').update(payload).eq('id', state.workspace.id);
+  Object.assign(state.workspace, payload);
+  renderAll();
+  toast('Objectifs d\'épargne mis à jour');
+}
+
+async function quickUpdatePotBalance(potId) {
+  const val = parseNum(document.getElementById('potDirect_' + potId).value);
+  if (isNaN(val)) { toast('Montant invalide'); return; }
+  await sb.from('savings_pots').update({ balance: round2(val) }).eq('id', potId);
+  await loadAllData();
+  openSavingsDetail();
+  toast('Solde d\'épargne mis à jour');
 }
 
 function openSavingsPotForm(potId = null) {
@@ -1201,22 +1847,22 @@ function openSavingsPotForm(potId = null) {
         </div>
         <div class="col-span-3">
           <label class="text-xs muted">Nom</label>
-          <input id="spName" required value="${p ? esc(p.name) : ''}" class="input-field mt-1" placeholder="Ex : Voyage, Gros achat..." />
-        </div>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label class="text-xs muted">Solde actuel (€)</label>
-          <input id="spBal" type="number" step="0.01" inputmode="decimal" value="${p ? p.balance : 0}" class="input-field mt-1" />
-        </div>
-        <div>
-          <label class="text-xs muted">Objectif (€, optionnel)</label>
-          <input id="spTarget" type="number" step="0.01" inputmode="decimal" value="${p ? p.target : 0}" class="input-field mt-1" />
+          <input id="spName" required value="${p ? esc(p.name) : ''}" class="input-field mt-1" placeholder="Ex : Voyage, Livret A..." />
         </div>
       </div>
       <div>
-        <label class="text-xs muted">Couleur</label>
-        <select id="spColor" class="input-field mt-1">${colorOpts}</select>
+        <label class="text-xs muted">Somme déjà présente (€)</label>
+        <div class="mt-1">${signedInputHtml('spBal', p ? p.balance : 0, '0,00')}</div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-xs muted">Objectif (€, optionnel)</label>
+          <input id="spTarget" type="text" inputmode="decimal" value="${p ? p.target : 0}" class="input-field mt-1" />
+        </div>
+        <div>
+          <label class="text-xs muted">Couleur</label>
+          <select id="spColor" class="input-field mt-1">${colorOpts}</select>
+        </div>
       </div>
       <div class="flex gap-2 pt-2">
         ${p ? `<button type="button" onclick="deleteSavingsPot('${p.id}')" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer</button>` : ''}
@@ -1228,13 +1874,15 @@ function openSavingsPotForm(potId = null) {
 
 async function saveSavingsPot(e, potId) {
   e.preventDefault();
+  const bal = parseNum(document.getElementById('spBal').value);
+  const tgt = parseNum(document.getElementById('spTarget').value);
   const payload = {
     workspace_id: state.workspace.id,
     name: document.getElementById('spName').value.trim(),
     icon: document.getElementById('spIcon').value.trim() || '🌱',
     color_key: document.getElementById('spColor').value,
-    balance: Number(document.getElementById('spBal').value || 0),
-    target: Number(document.getElementById('spTarget').value || 0)
+    balance: isNaN(bal) ? 0 : round2(bal),
+    target: isNaN(tgt) ? 0 : round2(tgt)
   };
   if (potId) await sb.from('savings_pots').update(payload).eq('id', potId);
   else await sb.from('savings_pots').insert(payload);
@@ -1251,132 +1899,201 @@ async function deleteSavingsPot(id) {
 }
 
 /* =====================================================================
-   DETTES (ON ME DOIT / JE DOIS / ENVERS MOI-MÊME)
+   DETTES : CRÉER / MODIFIER, JAUGE %, PETITS REMBOURSEMENTS, RÉCURRENCE
    ===================================================================== */
-function openDebtForm() {
+function openDebtForm(debtId = null) {
+  const d = debtId ? state.debts.find(x => x.id === debtId) : null;
+  const kind = d ? d.kind : 'owed_to_me';
   const potOpts = `<option value="">Aucune cagnotte liée</option>` +
-    state.savingsPots.map(p => `<option value="${p.id}">${esc(p.icon)} ${esc(p.name)}</option>`).join('');
+    state.savingsPots.map(p => `<option value="${p.id}" ${d && d.savings_pot_id===p.id?'selected':''}>${esc(p.icon)} ${esc(p.name)}</option>`).join('');
 
   openModal(`
     <div class="flex items-center justify-between mb-4">
-      <h3 class="font-bold text-lg">Nouvelle dette</h3>
-      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+      <h3 class="font-bold text-lg">${d ? 'Modifier la dette' : 'Nouvelle dette'}</h3>
+      <button onclick="${d ? `openDebtActionModal('${d.id}')` : 'closeModal()'}" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
     </div>
-    <form onsubmit="saveDebt(event)" class="space-y-3">
+    <form onsubmit="saveDebt(event,'${debtId || ''}')" class="space-y-3">
       <div>
         <label class="text-xs muted">Type</label>
         <select id="dfKind" onchange="document.getElementById('dfPotWrap').classList.toggle('hidden', this.value!=='to_myself')" class="input-field mt-1">
-          <option value="owed_to_me">↙ On me doit</option>
-          <option value="i_owe">↗ Je dois à quelqu'un</option>
-          <option value="to_myself">🔁 Dette envers moi-même (emprunt épargne)</option>
+          <option value="owed_to_me" ${kind==='owed_to_me'?'selected':''}>↙ On me doit</option>
+          <option value="i_owe"      ${kind==='i_owe'?'selected':''}>↗ Je dois à quelqu'un</option>
+          <option value="to_myself"  ${kind==='to_myself'?'selected':''}>🔁 Dette envers moi-même (emprunt épargne)</option>
         </select>
       </div>
       <div>
         <label class="text-xs muted">Personne ou motif</label>
-        <input id="dfLabel" required class="input-field mt-1" placeholder="Ex : Remboursement CAF, Alex..." />
+        <input id="dfLabel" required value="${d ? esc(d.label) : ''}" class="input-field mt-1" placeholder="Ex : Remboursement CAF, Alex..." />
       </div>
-      <div>
-        <label class="text-xs muted">Montant (€)</label>
-        <input id="dfAmount" type="number" step="0.01" min="0.01" inputmode="decimal" required class="input-field mt-1" />
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-xs muted">Montant total (€)</label>
+          <input id="dfInitial" type="text" inputmode="decimal" required value="${d ? d.initial_amount : ''}" class="input-field mt-1" />
+        </div>
+        <div>
+          <label class="text-xs muted">Reste à rembourser (€)</label>
+          <input id="dfRemaining" type="text" inputmode="decimal" value="${d ? d.remaining_amount : ''}" placeholder="= total si vide" class="input-field mt-1" />
+        </div>
       </div>
-      <div id="dfPotWrap" class="hidden">
+      <div id="dfPotWrap" class="${kind==='to_myself'?'':'hidden'}">
         <label class="text-xs muted">Cagnotte d'épargne à rembourser</label>
         <select id="dfPot" class="input-field mt-1">${potOpts}</select>
       </div>
       <div>
         <label class="text-xs muted">Note (optionnel)</label>
-        <input id="dfNote" class="input-field mt-1" placeholder="Ex : 50 €/mois" />
+        <input id="dfNote" value="${d ? esc(d.note || '') : ''}" class="input-field mt-1" placeholder="Ex : 50 €/mois" />
       </div>
-      <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Ajouter la dette</button>
+      <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">${d ? 'Enregistrer' : 'Ajouter la dette'}</button>
     </form>
   `);
 }
 
-async function saveDebt(e) {
+async function saveDebt(e, debtId) {
   e.preventDefault();
   const kind = document.getElementById('dfKind').value;
-  const amount = Number(document.getElementById('dfAmount').value);
-  await sb.from('debts').insert({
+  const init = round2(parseNum(document.getElementById('dfInitial').value));
+  const remRaw = document.getElementById('dfRemaining').value.trim();
+  const rem = remRaw === '' ? init : round2(parseNum(remRaw));
+  if (isNaN(init) || init <= 0 || isNaN(rem) || rem < 0) { toast('Montant invalide'); return; }
+
+  const payload = {
     workspace_id: state.workspace.id,
     kind,
     label: document.getElementById('dfLabel').value.trim(),
-    initial_amount: amount,
-    remaining_amount: amount,
+    initial_amount: init,
+    remaining_amount: rem,
+    is_settled: rem <= 0.001,
     savings_pot_id: kind === 'to_myself' ? (document.getElementById('dfPot').value || null) : null,
     note: document.getElementById('dfNote').value.trim() || null
-  });
+  };
+  if (debtId) await sb.from('debts').update(payload).eq('id', debtId);
+  else await sb.from('debts').insert(payload);
+
   closeModal();
   await loadAllData();
-  toast('Dette ajoutée (hors solde)');
+  toast(debtId ? 'Dette modifiée' : 'Dette ajoutée (hors solde)');
 }
 
 function openDebtActionModal(debtId) {
   const d = state.debts.find(x => x.id === debtId);
   if (!d) return;
+  const init = Number(d.initial_amount || 0);
+  const rem = Number(d.remaining_amount || 0);
+  const paid = Math.max(0, round2(init - rem));
+  const pct = init > 0 ? Math.min(100, Math.max(0, Math.round((paid / init) * 100))) : 0;
+
+  const defaultBudget = state.budgets.find(b => b.is_default_income) || state.budgets[0];
   const budgetOpts = `<option value="">Ne pas toucher mes budgets</option>` +
-    state.budgets.map(b => `<option value="${b.id}">${esc(b.icon)} ${esc(b.name)}</option>`).join('');
+    state.budgets.map(b => `<option value="${b.id}" ${defaultBudget && b.id===defaultBudget.id ? 'selected' : ''}>${esc(b.icon)} ${esc(b.name)}</option>`).join('');
   const labelImpact = d.kind === 'owed_to_me' ? 'Créditer sur le budget :' : 'Débiter depuis le budget :';
+
+  const quickChips = [10, 20, 50, 100].filter(v => v < rem).map(v =>
+    `<button type="button" onclick="document.getElementById('drAmount').value='${v}'" class="px-2.5 py-1 rounded-lg text-xs card-soft">+${v} €</button>`
+  ).join('');
+
+  const schedType = d.kind === 'to_myself' ? 'self_debt' : (d.kind === 'owed_to_me' ? 'income' : 'expense');
 
   openModal(`
     <div class="flex items-center justify-between mb-3">
-      <h3 class="font-bold text-lg">${esc(d.label)}</h3>
+      <h3 class="font-bold text-lg truncate pr-2">${esc(d.label)}</h3>
+      <div class="flex gap-1.5 shrink-0">
+        <button onclick="openDebtForm('${d.id}')" class="px-2.5 py-1.5 rounded-xl card-soft text-xs font-medium">Modifier</button>
+        <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+      </div>
+    </div>
+
+    <div class="card-soft rounded-2xl p-3.5 mb-4 space-y-2">
+      <div class="flex justify-between text-xs">
+        <span class="muted">Remboursé : <strong>${fmtMoney(paid)}</strong> / ${fmtMoney(init)}</span>
+        <span class="font-bold accent-text">${pct}%</span>
+      </div>
+      <div class="h-3 rounded-full bg-black/10 overflow-hidden">
+        <div class="h-full rounded-full transition-all" style="width:${pct}%; background:${d.kind==='owed_to_me'?'#4F6D61':'var(--accent)'};"></div>
+      </div>
+      <div class="text-xs muted">Reste : <strong>${fmtMoney(rem)}</strong></div>
+    </div>
+
+    ${rem > 0 ? `
+      <form onsubmit="repayDebt(event,'${d.id}')" class="space-y-3">
+        <div>
+          <label class="text-xs muted font-medium">Ajouter un remboursement (€)</label>
+          <div class="flex flex-wrap gap-1.5 mt-1.5 mb-2">
+            ${quickChips}
+            <button type="button" onclick="document.getElementById('drAmount').value='${rem}'" class="px-2.5 py-1 rounded-lg text-xs accent-bg">Tout solder (${fmtMoney(rem)})</button>
+          </div>
+          <input id="drAmount" type="text" inputmode="decimal" value="${Math.min(50, rem)}" required class="input-field text-lg font-bold text-center" />
+        </div>
+        <div>
+          <label class="text-xs muted">${labelImpact}</label>
+          <select id="drBudget" class="input-field mt-1 text-sm">${budgetOpts}</select>
+        </div>
+        ${d.kind === 'to_myself' && d.savings_pot_id ? '<p class="text-[11px] muted">La somme sera aussi automatiquement recréditée sur ta cagnotte d\'épargne liée.</p>' : ''}
+
+        <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Valider ce remboursement</button>
+      </form>
+
+      <button type="button" onclick="openScheduledForm(null, '${defaultBudget ? defaultBudget.id : ''}', '${schedType}', '${d.id}')" class="w-full mt-2.5 py-2.5 rounded-xl text-xs font-semibold card-soft">
+        📅 Programmer un remboursement mensuel récurrent
+      </button>
+    ` : '<p class="text-xs text-emerald-700 font-semibold text-center mb-3">Cette dette est entièrement soldée 🎉</p>'}
+
+    <div class="mt-3 pt-3 border-t flex justify-end" style="border-color: var(--border);">
+      <button type="button" onclick="deleteDebt('${d.id}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer la dette</button>
+    </div>
+  `);
+}
+
+function openSettledDebtsModal() {
+  const settled = state.debts.filter(d => d.is_settled);
+  openModal(`
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-lg">Dettes soldées</h3>
       <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
     </div>
-    <p class="text-sm muted mb-4">Restant : <strong>${fmtMoney(d.remaining_amount)}</strong> / ${fmtMoney(d.initial_amount)}</p>
-
-    <form onsubmit="repayDebt(event,'${d.id}')" class="space-y-3">
-      <div>
-        <label class="text-xs muted">Montant remboursé (€)</label>
-        <input id="drAmount" type="number" step="0.01" min="0.01" max="${d.remaining_amount}" inputmode="decimal" value="${d.remaining_amount}" required class="input-field mt-1" />
-      </div>
-      <div>
-        <label class="text-xs muted">${labelImpact}</label>
-        <select id="drBudget" class="input-field mt-1">${budgetOpts}</select>
-      </div>
-      ${d.kind === 'to_myself' && d.savings_pot_id ? '<p class="text-xs muted">La somme sera aussi automatiquement recréditée sur ta cagnotte d\'épargne liée.</p>' : ''}
-      <div class="flex gap-2 pt-2">
-        <button type="button" onclick="deleteDebt('${d.id}')" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer</button>
-        <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">Valider le remboursement</button>
-      </div>
-    </form>
+    <div class="space-y-1">
+      ${settled.map(d => `
+        <div onclick="openDebtActionModal('${d.id}')" class="flex justify-between items-center py-2.5 border-b last:border-0 text-sm cursor-pointer" style="border-color: var(--border);">
+          <span>✅ ${esc(d.label)}</span>
+          <span class="text-xs muted">${fmtMoney(d.initial_amount)}</span>
+        </div>`).join('')}
+    </div>
   `);
 }
 
 async function repayDebt(e, debtId) {
   e.preventDefault();
   const d = state.debts.find(x => x.id === debtId);
-  const amt = Number(document.getElementById('drAmount').value);
+  const amt = round2(parseNum(document.getElementById('drAmount').value));
+  if (isNaN(amt) || amt <= 0) { toast('Montant invalide'); return; }
   const budgetId = document.getElementById('drBudget').value;
   const today = toLocalISO(new Date());
   const wsId = state.workspace.id;
-
-  const newRem = Math.max(0, Math.round((Number(d.remaining_amount) - amt) * 100) / 100);
-  await sb.from('debts').update({ remaining_amount: newRem, is_settled: newRem <= 0 }).eq('id', d.id);
+  const touched = { budgets: new Set(), pots: new Set(), debts: new Set() };
 
   if (budgetId) {
-    const b = state.budgets.find(x => x.id === budgetId);
+    let tx;
     if (d.kind === 'owed_to_me') {
-      await sb.from('budgets').update({ balance: Number(b.balance) + amt }).eq('id', b.id);
-      await sb.from('transactions').insert({ workspace_id: wsId, type: 'income', amount: amt, budget_id: b.id, category_name: 'Remboursement', note: d.label, date: today });
+      tx = { workspace_id: wsId, type: 'income', amount: amt, budget_id: budgetId, debt_id: d.id, category_name: 'Remboursement', note: d.label, date: today };
     } else if (d.kind === 'i_owe') {
-      await sb.from('budgets').update({ balance: Number(b.balance) - amt }).eq('id', b.id);
-      await sb.from('transactions').insert({ workspace_id: wsId, type: 'expense', amount: amt, budget_id: b.id, category_name: 'Remboursement dette', note: d.label, date: today });
-    } else if (d.kind === 'to_myself') {
-      await sb.from('budgets').update({ balance: Number(b.balance) - amt }).eq('id', b.id);
-      if (d.savings_pot_id) {
-        const p = state.savingsPots.find(x => x.id === d.savings_pot_id);
-        if (p) await sb.from('savings_pots').update({ balance: Number(p.balance) + amt }).eq('id', p.id);
-      }
-      await sb.from('transactions').insert({ workspace_id: wsId, type: 'savings_in', amount: amt, budget_id: b.id, savings_pot_id: d.savings_pot_id || null, note: 'Remboursement : ' + d.label, date: today });
+      tx = { workspace_id: wsId, type: 'expense', amount: amt, budget_id: budgetId, debt_id: d.id, category_name: 'Remboursement dette', note: d.label, date: today };
+    } else {
+      tx = { workspace_id: wsId, type: 'savings_in', amount: amt, budget_id: budgetId, savings_pot_id: d.savings_pot_id || null, debt_id: d.id, category_name: 'Remboursement épargne', note: 'Remboursement : ' + d.label, date: today };
     }
-  } else if (d.kind === 'to_myself' && d.savings_pot_id) {
-    const p = state.savingsPots.find(x => x.id === d.savings_pot_id);
-    if (p) await sb.from('savings_pots').update({ balance: Number(p.balance) + amt }).eq('id', p.id);
+    await sb.from('transactions').insert(tx);
+    applyTxDeltaInMemory(tx, 1, touched);
+    await flushTouched(touched);
+  } else {
+    const newRem = Math.max(0, round2(Number(d.remaining_amount) - amt));
+    await sb.from('debts').update({ remaining_amount: newRem, is_settled: newRem <= 0.001 }).eq('id', d.id);
+    if (d.kind === 'to_myself' && d.savings_pot_id) {
+      const p = state.savingsPots.find(x => x.id === d.savings_pot_id);
+      if (p) await sb.from('savings_pots').update({ balance: round2(Number(p.balance) + amt) }).eq('id', p.id);
+    }
   }
 
   closeModal();
   await loadAllData();
-  toast(newRem <= 0 ? 'Dette soldée !' : 'Remboursement enregistré');
+  toast('Remboursement enregistré');
 }
 
 async function deleteDebt(id) {
@@ -1387,7 +2104,7 @@ async function deleteDebt(id) {
 }
 
 /* =====================================================================
-   PAIEMENTS PLANIFIÉS (VALIDATION AUTO EN 1 CLIC + MANUELS RÉSERVÉS)
+   PAIEMENTS PLANIFIÉS : CRÉATION, MODIFICATION, DESCRIPTION, DETTES
    ===================================================================== */
 function openScheduledModal() {
   const cycle = getCycleRange(state.workspace.payday, 0);
@@ -1395,6 +2112,14 @@ function openScheduledModal() {
   const later = state.scheduled.filter(p => p.next_due_date > cycle.endISO);
   const autoDueCount = dueNow.filter(p => !p.is_manual).length;
   const reservedSum = dueNow.filter(p => p.is_manual && p.type !== 'income').reduce((s, p) => s + Number(p.amount), 0);
+
+  // Total mensuel des dépenses fixes actives (hors revenus)
+  const monthlyFixedSum = state.scheduled
+    .filter(p => p.type !== 'income' && (p.frequency === 'monthly' || p.frequency === 'limited'))
+    .reduce((s, p) => s + Number(p.amount), 0);
+  const annualSmoothed = state.scheduled
+    .filter(p => p.type !== 'income' && p.frequency === 'annual')
+    .reduce((s, p) => s + Number(p.amount) / 12, 0);
 
   const freqLabel = p => {
     if (p.frequency === 'monthly') return 'Mensuel';
@@ -1408,18 +2133,18 @@ function openScheduledModal() {
     const sign = p.type === 'income' ? '+' : '-';
     return `
       <div class="flex items-center justify-between py-2.5 border-b last:border-0" style="border-color: var(--border);">
-        <div class="min-w-0 pr-2">
+        <div onclick="openScheduledForm('${p.id}')" class="min-w-0 pr-2 cursor-pointer flex-1">
           <div class="text-sm font-medium flex items-center gap-1.5 flex-wrap">
             <span class="truncate">${esc(p.title)}</span>
             ${p.is_manual ? '<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold" style="background:#B56E58; color:#FAF7F2;">Manuel</span>' : ''}
-            ${p.type === 'self_debt' ? '<span class="text-[10px] px-1.5 py-0.5 rounded card-soft muted">🔁 Épargne</span>' : ''}
+            ${p.debt_id ? '<span class="text-[10px] px-1.5 py-0.5 rounded card-soft muted">🔁 Dette</span>' : ''}
           </div>
           <div class="text-[11px] muted">${p.next_due_date} • ${freqLabel(p)}${b ? ' • ' + esc(b.name) : ''}</div>
+          ${p.description ? `<div class="text-[11px] muted italic truncate">${esc(p.description)}</div>` : ''}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <span class="text-sm font-bold ${p.type==='income' ? 'text-emerald-700' : ''}">${sign}${fmtMoney(p.amount)}</span>
-          ${isDue ? `<button onclick="validateScheduled('${p.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold accent-bg">✓</button>` : ''}
-          <button onclick="deleteScheduled('${p.id}')" class="text-xs muted px-1">🗑️</button>
+          ${isDue ? `<button onclick="validateScheduled('${p.id}', true)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold accent-bg">✓</button>` : ''}
         </div>
       </div>`;
   };
@@ -1433,14 +2158,25 @@ function openScheduledModal() {
       </div>
     </div>
 
+    <div class="grid grid-cols-2 gap-2 mb-3 text-xs">
+      <div class="card-soft rounded-xl p-2.5">
+        <div class="text-[10px] muted">Fixes mensuels + limités</div>
+        <div class="font-bold text-sm mt-0.5">${fmtMoney(monthlyFixedSum)} / mois</div>
+      </div>
+      <div class="card-soft rounded-xl p-2.5">
+        <div class="text-[10px] muted">Annuels lissés / mois</div>
+        <div class="font-bold text-sm mt-0.5">${fmtMoney(annualSmoothed)} / mois</div>
+      </div>
+    </div>
+
     ${reservedSum > 0 ? `<div class="card-soft rounded-xl px-3 py-2 text-xs mb-3 flex justify-between"><span class="muted">Réservé (manuels en attente)</span><strong>${fmtMoney(reservedSum)}</strong></div>` : ''}
 
     ${autoDueCount > 0 ? `
-      <button onclick="validateAllAutoScheduled()" class="w-full py-2.5 rounded-xl text-xs font-semibold accent-bg mb-3">
+      <button onclick="validateAllAutoScheduled(true)" class="w-full py-2.5 rounded-xl text-xs font-semibold accent-bg mb-3">
         ✓ Tout valider pour ce cycle (${autoDueCount} prélèvement${autoDueCount>1?'s':''} auto)
       </button>` : ''}
 
-    <div class="text-xs font-bold uppercase tracking-wider muted mb-1">À passer sur ce cycle</div>
+    <div class="text-xs font-bold uppercase tracking-wider muted mb-1">À passer sur ce cycle <span class="font-normal">(clic = modifier)</span></div>
     <div class="mb-4">${dueNow.map(p => renderItem(p, true)).join('') || '<div class="text-xs muted py-3 text-center">Tout est à jour pour ce cycle ✨</div>'}</div>
 
     ${later.length > 0 ? `
@@ -1449,38 +2185,57 @@ function openScheduledModal() {
   `);
 }
 
-function openScheduledForm() {
-  const budgetOpts = state.budgets.map(b => `<option value="${b.id}">${esc(b.icon)} ${esc(b.name)}</option>`).join('');
-  const selfDebts = state.debts.filter(d => d.kind === 'to_myself' && !d.is_settled);
-  const debtOpts = `<option value="">Aucune</option>` + selfDebts.map(d => `<option value="${d.id}">${esc(d.label)} (${fmtMoney(d.remaining_amount)})</option>`).join('');
+function openScheduledForm(schedId = null, presetBudgetId = null, presetType = null, presetDebtId = null) {
+  const p = schedId ? state.scheduled.find(x => x.id === schedId) : null;
+  const type = p ? p.type : (presetType || 'expense');
+  const freq = p ? p.frequency : 'monthly';
+  const selBudget = p ? p.budget_id : (presetBudgetId || (state.budgets.find(b => b.is_default_income)?.id || state.budgets[0]?.id || ''));
+  const selDebt = p ? (p.debt_id || '') : (presetDebtId || '');
+
+  const linkedDebtObj = selDebt ? state.debts.find(d => d.id === selDebt) : null;
+  const defaultTitle = p ? p.title : (linkedDebtObj ? `Remboursement : ${linkedDebtObj.label}` : '');
+
+  const budgetOpts = state.budgets.map(b =>
+    `<option value="${b.id}" ${b.id===selBudget?'selected':''}>${esc(b.icon)} ${esc(b.name)}</option>`
+  ).join('');
+
+  const activeDebts = state.debts.filter(d => !d.is_settled || d.id === selDebt);
+  const debtOpts = `<option value="">Aucune dette liée</option>` + activeDebts.map(d => {
+    const ic = d.kind === 'to_myself' ? '🔁' : (d.kind === 'owed_to_me' ? '↙' : '↗');
+    return `<option value="${d.id}" ${d.id===selDebt?'selected':''}>${ic} ${esc(d.label)} (reste ${fmtMoney(d.remaining_amount)})</option>`;
+  }).join('');
 
   openModal(`
     <div class="flex items-center justify-between mb-4">
-      <h3 class="font-bold text-lg">Nouveau paiement planifié</h3>
+      <h3 class="font-bold text-lg">${p ? 'Modifier le paiement planifié' : 'Nouveau paiement planifié'}</h3>
       <button onclick="openScheduledModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
     </div>
-    <form onsubmit="saveScheduled(event)" class="space-y-3">
+    <form onsubmit="saveScheduled(event,'${schedId || ''}')" class="space-y-3">
       <div>
         <label class="text-xs muted">Libellé</label>
-        <input id="sfTitle" required class="input-field mt-1" placeholder="Ex : Loyer, YouTube amis, Assurance..." />
+        <input id="sfTitle" required value="${esc(defaultTitle)}" class="input-field mt-1" placeholder="Ex : Loyer, Salaire, YouTube amis..." />
+      </div>
+      <div>
+        <label class="text-xs muted">Description (optionnel)</label>
+        <input id="sfDesc" value="${p ? esc(p.description || '') : ''}" class="input-field mt-1 text-sm" placeholder="Ex : Virement à Alex, compte Revolut..." />
       </div>
       <div class="grid grid-cols-2 gap-2">
         <div>
           <label class="text-xs muted">Type</label>
-          <select id="sfType" onchange="document.getElementById('sfDebtWrap').classList.toggle('hidden', this.value!=='self_debt')" class="input-field mt-1 text-sm">
-            <option value="expense">Dépense</option>
-            <option value="income">Revenu (Salaire...)</option>
-            <option value="self_debt">Remboursement épargne</option>
+          <select id="sfType" class="input-field mt-1 text-sm">
+            <option value="expense"   ${type==='expense'?'selected':''}>Dépense</option>
+            <option value="income"    ${type==='income'?'selected':''}>Revenu (Salaire...)</option>
+            <option value="self_debt" ${type==='self_debt'?'selected':''}>Remboursement épargne</option>
           </select>
         </div>
         <div>
           <label class="text-xs muted">Montant (€)</label>
-          <input id="sfAmount" type="number" step="0.01" min="0.01" inputmode="decimal" required class="input-field mt-1" />
+          <div class="mt-1">${signedInputHtml('sfAmount', p ? p.amount : '', '0,00')}</div>
         </div>
       </div>
 
-      <div id="sfDebtWrap" class="hidden">
-        <label class="text-xs muted">Dette envers moi-même liée</label>
+      <div>
+        <label class="text-xs muted">Lier à une dette (optionnel — diminue la jauge automatiquement)</label>
         <select id="sfDebt" class="input-field mt-1 text-sm">${debtOpts}</select>
       </div>
 
@@ -1488,21 +2243,27 @@ function openScheduledForm() {
         <div>
           <label class="text-xs muted">Fréquence</label>
           <select id="sfFreq" onchange="document.getElementById('sfOccWrap').classList.toggle('hidden', this.value!=='limited')" class="input-field mt-1 text-sm">
-            <option value="monthly">Tous les mois</option>
-            <option value="limited">Récurrence limitée</option>
-            <option value="annual">Annuel</option>
-            <option value="once">Ponctuel</option>
+            <option value="monthly" ${freq==='monthly'?'selected':''}>Tous les mois</option>
+            <option value="limited" ${freq==='limited'?'selected':''}>Récurrence limitée</option>
+            <option value="annual"  ${freq==='annual'?'selected':''}>Annuel</option>
+            <option value="once"    ${freq==='once'?'selected':''}>Ponctuel</option>
           </select>
         </div>
         <div>
           <label class="text-xs muted">Prochaine date</label>
-          <input id="sfDate" type="date" value="${toLocalISO(new Date())}" required class="input-field mt-1 text-sm" />
+          <input id="sfDate" type="date" value="${p ? p.next_due_date : toLocalISO(new Date())}" required class="input-field mt-1 text-sm" />
         </div>
       </div>
 
-      <div id="sfOccWrap" class="hidden">
-        <label class="text-xs muted">Nombre total de paiements (ex : 4 pour un 4x)</label>
-        <input id="sfOcc" type="number" min="1" value="4" class="input-field mt-1" />
+      <div id="sfOccWrap" class="${freq==='limited'?'':'hidden'} grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-xs muted">Nombre total (ex : 4)</label>
+          <input id="sfOcc" type="number" min="1" value="${p?.total_occurrences || 4}" class="input-field mt-1" />
+        </div>
+        <div>
+          <label class="text-xs muted">Déjà passés</label>
+          <input id="sfDone" type="number" min="0" value="${p?.completed_occurrences || 0}" class="input-field mt-1" />
+        </div>
       </div>
 
       <div class="grid grid-cols-2 gap-2">
@@ -1512,80 +2273,81 @@ function openScheduledForm() {
         </div>
         <div>
           <label class="text-xs muted">Étiquette</label>
-          <input id="sfCat" class="input-field mt-1 text-sm" placeholder="Ex : Logement" />
+          <input id="sfCat" value="${p ? esc(p.category_name || '') : ''}" class="input-field mt-1 text-sm" placeholder="Ex : Logement" />
         </div>
       </div>
 
       <label class="flex items-center gap-2 text-xs pt-1">
-        <input id="sfManual" type="checkbox" class="w-4 h-4" />
-        <span><strong>Paiement manuel</strong> (virement à faire moi-même, ne passe pas dans « Tout valider »)</span>
+        <input id="sfManual" type="checkbox" ${p && p.is_manual ? 'checked' : ''} class="w-4 h-4" />
+        <span><strong>Paiement manuel</strong> (à valider à la main, ne passe pas dans « Tout valider »)</span>
       </label>
 
-      <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Enregistrer</button>
+      <div class="flex gap-2 pt-2">
+        ${p ? `<button type="button" onclick="deleteScheduled('${p.id}')" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer</button>` : ''}
+        <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">Enregistrer</button>
+      </div>
     </form>
   `);
 }
 
-async function saveScheduled(e) {
+async function saveScheduled(e, schedId) {
   e.preventDefault();
   const nextDate = document.getElementById('sfDate').value;
   const freq = document.getElementById('sfFreq').value;
   const type = document.getElementById('sfType').value;
+  const amount = round2(parseNum(document.getElementById('sfAmount').value));
+  if (isNaN(amount) || amount === 0) { toast('Montant invalide'); return; }
 
-  await sb.from('scheduled_payments').insert({
+  const payload = {
     workspace_id: state.workspace.id,
     title: document.getElementById('sfTitle').value.trim(),
+    description: document.getElementById('sfDesc').value.trim() || null,
     type,
-    amount: Number(document.getElementById('sfAmount').value),
+    amount,
     budget_id: document.getElementById('sfBudget').value || null,
     category_name: document.getElementById('sfCat').value.trim() || (type === 'income' ? 'Salaire' : 'Charges fixes'),
     frequency: freq,
     day_of_month: Number(nextDate.slice(8, 10)),
     next_due_date: nextDate,
     total_occurrences: freq === 'limited' ? Number(document.getElementById('sfOcc').value || 1) : null,
+    completed_occurrences: freq === 'limited' ? Number(document.getElementById('sfDone').value || 0) : 0,
     is_manual: document.getElementById('sfManual').checked,
-    debt_id: type === 'self_debt' ? (document.getElementById('sfDebt').value || null) : null
-  });
+    debt_id: document.getElementById('sfDebt').value || null
+  };
+
+  if (schedId) await sb.from('scheduled_payments').update(payload).eq('id', schedId);
+  else await sb.from('scheduled_payments').insert(payload);
+
   await loadAllData();
   openScheduledModal();
-  toast('Paiement planifié ajouté');
+  toast(schedId ? 'Paiement planifié modifié' : 'Paiement planifié ajouté');
 }
 
 async function executeSingleScheduled(p) {
   const wsId = state.workspace.id;
-  const amt = Number(p.amount);
+  const amt = round2(Number(p.amount));
   const today = toLocalISO(new Date());
   const b = state.budgets.find(x => x.id === p.budget_id) || state.budgets[0];
+  const noteText = p.description ? `${p.title} — ${p.description}` : p.title;
+  const touched = { budgets: new Set(), pots: new Set(), debts: new Set() };
 
-  if (p.type === 'income' && b) {
-    b.balance = Number(b.balance) + amt;
-    await sb.from('budgets').update({ balance: b.balance }).eq('id', b.id);
-    await sb.from('transactions').insert({ workspace_id: wsId, type: 'income', amount: amt, budget_id: b.id, category_name: p.category_name || 'Salaire', note: p.title, date: today });
-  } else if (p.type === 'expense' && b) {
-    b.balance = Number(b.balance) - amt;
-    await sb.from('budgets').update({ balance: b.balance }).eq('id', b.id);
-    await sb.from('transactions').insert({ workspace_id: wsId, type: 'expense', amount: amt, budget_id: b.id, category_name: p.category_name || 'Charges fixes', note: p.title, date: today });
-  } else if (p.type === 'self_debt' && b) {
-    b.balance = Number(b.balance) - amt;
-    await sb.from('budgets').update({ balance: b.balance }).eq('id', b.id);
-    const debt = state.debts.find(d => d.id === p.debt_id);
-    let potId = debt ? debt.savings_pot_id : null;
-    if (potId) {
-      const pot = state.savingsPots.find(x => x.id === potId);
-      if (pot) {
-        pot.balance = Number(pot.balance) + amt;
-        await sb.from('savings_pots').update({ balance: pot.balance }).eq('id', pot.id);
-      }
+  if (b) {
+    let tx = null;
+    if (p.type === 'income') {
+      tx = { workspace_id: wsId, type: 'income', amount: amt, budget_id: b.id, debt_id: p.debt_id || null, category_name: p.category_name || 'Salaire', note: noteText, date: today };
+    } else if (p.type === 'expense') {
+      tx = { workspace_id: wsId, type: 'expense', amount: amt, budget_id: b.id, debt_id: p.debt_id || null, category_name: p.category_name || 'Charges fixes', note: noteText, date: today };
+    } else if (p.type === 'self_debt') {
+      const debt = state.debts.find(d => d.id === p.debt_id);
+      tx = { workspace_id: wsId, type: 'savings_in', amount: amt, budget_id: b.id, savings_pot_id: debt ? debt.savings_pot_id : null, debt_id: p.debt_id || null, category_name: 'Remboursement épargne', note: noteText, date: today };
     }
-    if (debt) {
-      const newRem = Math.max(0, Math.round((Number(debt.remaining_amount) - amt) * 100) / 100);
-      debt.remaining_amount = newRem;
-      await sb.from('debts').update({ remaining_amount: newRem, is_settled: newRem <= 0 }).eq('id', debt.id);
+    if (tx) {
+      await sb.from('transactions').insert(tx);
+      applyTxDeltaInMemory(tx, 1, touched);
+      await flushTouched(touched);
     }
-    await sb.from('transactions').insert({ workspace_id: wsId, type: 'savings_in', amount: amt, budget_id: b.id, savings_pot_id: potId, note: p.title, date: today });
   }
 
-  // Calcul prochaine échéance
   const completed = (p.completed_occurrences || 0) + 1;
   let isActive = true;
   let nextDate = parseISO(p.next_due_date);
@@ -1601,10 +2363,9 @@ async function executeSingleScheduled(p) {
     nextDate = clampedDate(nextDate.getFullYear() + 1, nextDate.getMonth(), p.day_of_month);
   }
 
-  // Si dette envers soi-même totalement soldée, on arrête la récurrence
-  if (p.type === 'self_debt' && p.debt_id) {
+  if (p.debt_id) {
     const debt = state.debts.find(d => d.id === p.debt_id);
-    if (debt && debt.remaining_amount <= 0) isActive = false;
+    if (debt && debt.remaining_amount <= 0.001) isActive = false;
   }
 
   await sb.from('scheduled_payments').update({
@@ -1614,22 +2375,22 @@ async function executeSingleScheduled(p) {
   }).eq('id', p.id);
 }
 
-async function validateScheduled(id) {
+async function validateScheduled(id, reopenModal = true) {
   const p = state.scheduled.find(x => x.id === id);
   if (!p) return;
   await executeSingleScheduled(p);
   await loadAllData();
-  openScheduledModal();
+  if (reopenModal) openScheduledModal();
   toast('Paiement validé');
 }
 
-async function validateAllAutoScheduled() {
+async function validateAllAutoScheduled(reopenModal = true) {
   const dueAuto = getPendingScheduledForCycle().filter(p => !p.is_manual);
   for (const p of dueAuto) {
     await executeSingleScheduled(p);
   }
   await loadAllData();
-  openScheduledModal();
+  if (reopenModal) openScheduledModal();
   toast(`${dueAuto.length} paiements validés`);
 }
 
@@ -1641,7 +2402,7 @@ async function deleteScheduled(id) {
 }
 
 /* =====================================================================
-   STATISTIQUES GLOBALES (PAR ÉTIQUETTE, PAR BUDGET, MOIS PAR MOIS)
+   STATISTIQUES GLOBALES
    ===================================================================== */
 function openGlobalStatsModal(mode = 'category', offset = 0) {
   const cycle = getCycleRange(state.workspace.payday, offset);
@@ -1661,9 +2422,9 @@ function openGlobalStatsModal(mode = 'category', offset = 0) {
       const b = state.budgets.find(x => x.id === t.budget_id);
       key = b ? `${b.icon} ${b.name}` : 'Autre';
     }
-    map[key] = (map[key] || 0) + Number(t.amount);
+    map[key] = round2((map[key] || 0) + Number(t.amount));
   });
-  const sorted = Object.entries(map).sort((a, b) => b[1] - a[1]);
+  const sorted = Object.entries(map).filter(([,v]) => v > 0).sort((a, b) => b[1] - a[1]);
 
   openModal(`
     <div class="flex items-center justify-between mb-3">
@@ -1699,7 +2460,7 @@ function openGlobalStatsModal(mode = 'category', offset = 0) {
       ${sorted.map(([k, v], i) => `
         <div class="flex justify-between text-xs">
           <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full" style="background:${PALETTE[i % PALETTE.length].hex};"></span>${esc(k)}</span>
-          <span class="font-semibold">${fmtMoney(v)} (${total ? Math.round(v/total*100) : 0}%)</span>
+          <span class="font-semibold">${fmtMoney(v)} (${total > 0 ? Math.round(v/total*100) : 0}%)</span>
         </div>`).join('') || '<div class="text-xs muted text-center">Aucune dépense sur ce cycle.</div>'}
     </div>
 
@@ -1710,98 +2471,95 @@ function openGlobalStatsModal(mode = 'category', offset = 0) {
   if (sorted.length > 0) {
     state.charts.push(new Chart(document.getElementById('globalDonut'), {
       type: 'doughnut',
-      data: {
-        labels: sorted.map(x => x[0]),
-        datasets: [{ data: sorted.map(x => x[1]), backgroundColor: PALETTE.map(p => p.hex), borderWidth: 0 }]
-      },
+      data: { labels: sorted.map(x => x[0]), datasets: [{ data: sorted.map(x => x[1]), backgroundColor: PALETTE.map(p => p.hex), borderWidth: 0 }] },
       options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
     }));
   }
 
-  // Comparaison des 6 derniers cycles
-  const histLabels = [];
-  const histValues = [];
+  const histLabels = [], histValues = [];
   for (let i = -5; i <= 0; i++) {
     const c = getCycleRange(state.workspace.payday, offset + i);
     histLabels.push(c.start.toLocaleDateString('fr-FR', { month: 'short' }));
     const sum = state.transactions
       .filter(t => t.type === 'expense' && t.date >= c.startISO && t.date <= c.endISO)
       .reduce((s, t) => s + Number(t.amount), 0);
-    histValues.push(sum);
+    histValues.push(round2(sum));
   }
   state.charts.push(new Chart(document.getElementById('monthlyCompareChart'), {
     type: 'bar',
-    data: {
-      labels: histLabels,
-      datasets: [{ data: histValues, backgroundColor: state.workspace.accent_color || '#B56E58', borderRadius: 6 }]
-    },
+    data: { labels: histLabels, datasets: [{ data: histValues, backgroundColor: state.workspace.accent_color || '#B56E58', borderRadius: 6 }] },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
   }));
 }
 
 /* =====================================================================
-   ONGLET PRÉVISIONNEL (3, 6 OU 12 PROCHAINS MOIS)
+   PRÉVISIONNEL AMÉLIORÉ (CALCUL EXACT DES FIXES, DETTES, ANNUELS, ÉPARGNE)
    ===================================================================== */
 function renderForecast() {
   const container = document.getElementById('viewForecast');
-  const monthlySavingsTarget = Math.round((Number(state.workspace.annual_savings_goal || 0) / 12) * 100) / 100;
+  const goalEnabled = state.workspace.savings_goal_enabled !== false;
+  const monthlySavingsTarget = goalEnabled ? Number(state.workspace.monthly_savings_goal || 0) : 0;
+
+  // Vérifie s'il existe déjà un revenu mensuel planifié appelé Salaire/Paye pour éviter le doublon
+  const hasScheduledSalary = state.scheduled.some(p =>
+    p.type === 'income' && p.frequency === 'monthly' && /salaire|paye|paie/i.test(p.title)
+  );
+
+  const baseMonthlyFixed = state.scheduled
+    .filter(p => p.type !== 'income' && p.frequency === 'monthly')
+    .reduce((s, p) => s + Number(p.amount), 0);
+  const annualTotal = state.scheduled
+    .filter(p => p.type !== 'income' && p.frequency === 'annual')
+    .reduce((s, p) => s + Number(p.amount), 0);
 
   let cardsHtml = '';
   for (let i = 1; i <= state.forecastMonths; i++) {
     const cycle = getCycleRange(state.workspace.payday, i);
     const ov = state.forecastOverrides.find(x => x.month_key === cycle.monthKey);
-    const salary = ov && ov.expected_salary !== null ? Number(ov.expected_salary) : Number(state.workspace.expected_salary || 0);
+    const baseSalary = (ov && ov.expected_salary !== null)
+      ? Number(ov.expected_salary)
+      : (hasScheduledSalary ? 0 : Number(state.workspace.expected_salary || 0));
     const extras = (ov && Array.isArray(ov.extra_items)) ? ov.extra_items : [];
 
-    // Calcul des paiements planifiés qui tombent dans ce cycle
-    let fixedExpenses = 0;
+    let fixedBills = 0;
+    let debtRepays = 0;
     let extraIncomes = 0;
     const lines = [];
 
+    if (baseSalary !== 0) {
+      lines.push({ label: 'Salaire prévisionnel', amount: baseSalary, type: 'income', tag: 'Base' });
+    }
+
     state.scheduled.forEach(p => {
-      const amt = Number(p.amount);
-      let hits = false;
-      const due = parseISO(p.next_due_date);
-
-      if (p.frequency === 'monthly') {
-        hits = due <= cycle.end;
-      } else if (p.frequency === 'limited') {
-        const rem = (p.total_occurrences || 1) - (p.completed_occurrences || 0);
-        // Vérifie si l'une des occurrences restantes tombe dans ce cycle
-        for (let k = 0; k < rem; k++) {
-          const occDate = clampedDate(due.getFullYear(), due.getMonth() + k, p.day_of_month);
-          if (occDate >= cycle.start && occDate <= cycle.end) { hits = true; break; }
-        }
-      } else if (p.frequency === 'annual') {
-        const cand1 = clampedDate(cycle.start.getFullYear(), due.getMonth(), p.day_of_month);
-        const cand2 = clampedDate(cycle.end.getFullYear(), due.getMonth(), p.day_of_month);
-        if ((cand1 >= cycle.start && cand1 <= cycle.end) || (cand2 >= cycle.start && cand2 <= cycle.end)) hits = true;
-      } else if (p.frequency === 'once') {
-        if (due >= cycle.start && due <= cycle.end) hits = true;
-      }
-
-      if (hits) {
+      const occs = getScheduledOccurrencesInCycle(p, cycle.start, cycle.end, false);
+      occs.forEach(occ => {
+        const amt = Number(p.amount);
         if (p.type === 'income') {
-          // Évite de compter le salaire en double si l'utilisateur a mis un paiement planifié "Salaire"
-          if (!p.title.toLowerCase().includes('salaire')) {
-            extraIncomes += amt;
-            lines.push({ label: p.title, amount: amt, type: 'income' });
-          }
+          // Si l'utilisateur a surchargé le salaire de ce mois ET a un paiement planifié "Salaire", on privilégie sa surcharge
+          if (ov && ov.expected_salary !== null && /salaire|paye|paie/i.test(p.title)) return;
+          extraIncomes += amt;
+          lines.push({ label: p.title, amount: amt, type: 'income', tag: occ.indexLabel });
+        } else if (p.type === 'self_debt' || p.debt_id) {
+          debtRepays += amt;
+          lines.push({ label: p.title, amount: amt, type: 'debt', tag: occ.indexLabel });
         } else {
-          fixedExpenses += amt;
-          lines.push({ label: p.title, amount: amt, type: 'expense' });
+          fixedBills += amt;
+          lines.push({ label: p.title, amount: amt, type: 'expense', tag: occ.indexLabel });
         }
-      }
+      });
     });
 
     extras.forEach(ex => {
-      if (ex.type === 'income') extraIncomes += Number(ex.amount);
-      else fixedExpenses += Number(ex.amount);
-      lines.push(ex);
+      const amt = Number(ex.amount);
+      if (ex.type === 'income') extraIncomes += amt;
+      else fixedBills += amt;
+      lines.push({ label: ex.label, amount: amt, type: ex.type, tag: 'Ponctuel' });
     });
 
-    const totalIn = salary + extraIncomes;
-    const freeAfterSavings = totalIn - fixedExpenses - monthlySavingsTarget;
+    const totalIn = round2(baseSalary + extraIncomes);
+    const totalOut = round2(fixedBills + debtRepays);
+    const freeAfterSavings = round2(totalIn - totalOut - monthlySavingsTarget);
+    const perDayFree = freeAfterSavings / cycle.totalDays;
     const statusColor = freeAfterSavings >= 300 ? '#4F6D61' : (freeAfterSavings >= 0 ? '#B8965A' : '#B56E58');
 
     cardsHtml += `
@@ -1809,49 +2567,64 @@ function renderForecast() {
         <div class="flex items-center justify-between">
           <div>
             <div class="font-bold text-sm capitalize">${cycle.start.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}</div>
-            <div class="text-[11px] muted">${cycle.label}</div>
+            <div class="text-[11px] muted">${cycle.label} (${cycle.totalDays} j)</div>
           </div>
-          <button onclick="openForecastEdit('${cycle.monthKey}', ${salary})" class="text-xs px-2.5 py-1 rounded-lg card-soft">Ajuster</button>
+          <button onclick="openForecastEdit('${cycle.monthKey}', ${totalIn - extraIncomes})" class="text-xs px-2.5 py-1 rounded-lg card-soft">Ajuster</button>
         </div>
 
-        <div class="grid grid-cols-3 gap-2 text-center text-xs">
+        <div class="grid ${goalEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-center text-xs">
           <div class="card-soft rounded-xl p-2">
             <div class="muted text-[10px]">Revenus</div>
             <div class="font-bold mt-0.5">${fmtMoney(totalIn)}</div>
           </div>
           <div class="card-soft rounded-xl p-2">
-            <div class="muted text-[10px]">Fixes & prév.</div>
-            <div class="font-bold mt-0.5">-${fmtMoney(fixedExpenses)}</div>
+            <div class="muted text-[10px]">Fixes${debtRepays>0?' & dettes':''}</div>
+            <div class="font-bold mt-0.5">-${fmtMoney(totalOut)}</div>
           </div>
-          <div class="card-soft rounded-xl p-2">
-            <div class="muted text-[10px]">Épargne obj.</div>
-            <div class="font-bold mt-0.5">-${fmtMoney(monthlySavingsTarget)}</div>
-          </div>
+          ${goalEnabled ? `
+            <div class="card-soft rounded-xl p-2">
+              <div class="muted text-[10px]">Épargne obj.</div>
+              <div class="font-bold mt-0.5">-${fmtMoney(monthlySavingsTarget)}</div>
+            </div>` : ''}
         </div>
 
         <div class="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold" style="background:${statusColor}; color:#FAF7F2;">
-          <span>Reste prévu (vie & loisirs)</span>
+          <span>Reste prévu (${fmtMoney(Math.max(0, perDayFree))}/j)</span>
           <span class="text-sm font-bold">${fmtMoney(freeAfterSavings)}</span>
         </div>
 
-        ${lines.length > 0 ? `
-          <details class="text-xs">
-            <summary class="muted cursor-pointer">Voir le détail (${lines.length} éléments)</summary>
-            <div class="mt-2 space-y-1 pl-1">
-              ${lines.map(l => `<div class="flex justify-between"><span>${esc(l.label)}</span><span>${l.type==='income'?'+':'-'}${fmtMoney(l.amount)}</span></div>`).join('')}
-            </div>
-          </details>` : ''}
+        <details class="text-xs">
+          <summary class="muted cursor-pointer">Voir le détail (${lines.length} lignes)</summary>
+          <div class="mt-2 space-y-1 pl-1">
+            ${lines.map(l => `
+              <div class="flex justify-between gap-2">
+                <span class="truncate">${esc(l.label)} <span class="text-[10px] muted">(${l.tag})</span></span>
+                <span class="shrink-0 ${l.type==='income'?'text-emerald-700 font-medium':''}">${l.type==='income'?'+':'-'}${fmtMoney(l.amount)}</span>
+              </div>`).join('')}
+          </div>
+        </details>
       </div>`;
   }
 
   container.innerHTML = `
     <div class="flex items-center justify-between">
-      <h2 class="text-sm font-bold">Prévisionnel des prochains cycles</h2>
+      <h2 class="text-sm font-bold">Prévisionnel</h2>
       <div class="flex gap-1 text-xs">
         ${[3,6,12].map(n => `<button onclick="state.forecastMonths=${n}; renderForecast()" class="px-2.5 py-1 rounded-lg ${state.forecastMonths===n?'accent-bg':'card-soft muted'}">${n} mois</button>`).join('')}
       </div>
     </div>
-    <p class="text-xs muted">Calculé avec ton salaire prévisionnel (${fmtMoney(state.workspace.expected_salary)}), tes paiements planifiés et ton objectif d'épargne (${fmtMoney(monthlySavingsTarget)}/mois).</p>
+
+    <div class="card rounded-2xl p-3 grid grid-cols-2 gap-2 text-xs">
+      <div>
+        <div class="text-[10px] muted">Fixes mensuels récurrents</div>
+        <div class="font-bold text-sm">${fmtMoney(baseMonthlyFixed)} / mois</div>
+      </div>
+      <div>
+        <div class="text-[10px] muted">Total frais annuels (lissés)</div>
+        <div class="font-bold text-sm">${fmtMoney(annualTotal)} (${fmtMoney(annualTotal/12)}/m)</div>
+      </div>
+    </div>
+
     <div class="space-y-3">${cardsHtml}</div>
   `;
 }
@@ -1868,10 +2641,10 @@ function openForecastEdit(monthKey, currentSalary) {
       <div class="flex justify-between items-center text-xs py-1.5 border-b" style="border-color: var(--border);">
         <span>${esc(x.label)}</span>
         <div class="flex items-center gap-2">
-          <strong>${x.type==='income'?'+':'-'}${fmtMoney(x.amount)}</strong>
+          <strong class="${x.type==='income'?'text-emerald-700':''}">${x.type==='income'?'+':'-'}${fmtMoney(x.amount)}</strong>
           <button type="button" onclick="window._tmpExtras.splice(${i},1); window._renderFE()" class="muted">✕</button>
         </div>
-      </div>`).join('') || '<div class="text-xs muted">Aucune dépense/rentrée ponctuelle prévue.</div>';
+      </div>`).join('') || '<div class="text-xs muted">Aucun ajout ponctuel prévu.</div>';
   };
   window._renderFE = renderExtrasList;
 
@@ -1883,17 +2656,21 @@ function openForecastEdit(monthKey, currentSalary) {
     <form onsubmit="saveForecastOverride(event,'${monthKey}')" class="space-y-3">
       <div>
         <label class="text-xs muted">Salaire prévu sur ce cycle (€)</label>
-        <input id="feSalary" type="number" step="0.01" inputmode="decimal" value="${currentSalary}" class="input-field mt-1" />
+        <input id="feSalary" type="text" inputmode="decimal" value="${currentSalary}" class="input-field mt-1" />
       </div>
 
-      <div class="pt-2">
-        <div class="text-xs font-bold uppercase muted mb-2">Dépenses ou rentrées ponctuelles prévues</div>
-        <div id="feExtrasList" class="mb-2"></div>
+      <div class="pt-2 space-y-2">
+        <div class="text-xs font-bold uppercase muted">Ajouts ponctuels prévus</div>
+        <div id="feExtrasList"></div>
         <div class="grid grid-cols-12 gap-1.5">
+          <select id="feExType" class="input-field col-span-4 text-xs px-2">
+            <option value="expense">Dépense</option>
+            <option value="income">Revenu</option>
+          </select>
           <input id="feExLabel" class="input-field col-span-5 text-xs" placeholder="Ex : Week-end..." />
-          <input id="feExAmt" type="number" step="0.01" inputmode="decimal" class="input-field col-span-4 text-xs" placeholder="€" />
-          <button type="button" onclick="addForecastExtra()" class="col-span-3 rounded-xl text-xs font-semibold card-soft">+ Ajout</button>
+          <input id="feExAmt" type="text" inputmode="decimal" class="input-field col-span-3 text-xs" placeholder="€" />
         </div>
+        <button type="button" onclick="addForecastExtra()" class="w-full py-2 rounded-xl text-xs font-semibold card-soft">+ Ajouter cette ligne</button>
       </div>
 
       <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg mt-2">Enregistrer ce mois</button>
@@ -1904,9 +2681,10 @@ function openForecastEdit(monthKey, currentSalary) {
 
 function addForecastExtra() {
   const label = document.getElementById('feExLabel').value.trim();
-  const amount = Number(document.getElementById('feExAmt').value);
-  if (!label || !amount) return;
-  window._tmpExtras.push({ label, amount: Math.abs(amount), type: amount < 0 ? 'income' : 'expense' });
+  const amount = round2(parseNum(document.getElementById('feExAmt').value));
+  const type = document.getElementById('feExType').value;
+  if (!label || isNaN(amount) || amount === 0) return;
+  window._tmpExtras.push({ label, amount: Math.abs(amount), type });
   document.getElementById('feExLabel').value = '';
   document.getElementById('feExAmt').value = '';
   window._renderFE();
@@ -1914,11 +2692,11 @@ function addForecastExtra() {
 
 async function saveForecastOverride(e, monthKey) {
   e.preventDefault();
-  const salary = Number(document.getElementById('feSalary').value);
+  const salary = parseNum(document.getElementById('feSalary').value);
   await sb.from('forecast_overrides').upsert({
     workspace_id: state.workspace.id,
     month_key: monthKey,
-    expected_salary: salary,
+    expected_salary: isNaN(salary) ? 0 : round2(salary),
     extra_items: window._tmpExtras
   }, { onConflict: 'workspace_id,month_key' });
   closeModal();
@@ -1928,7 +2706,7 @@ async function saveForecastOverride(e, monthKey) {
 }
 
 /* =====================================================================
-   RÉGLAGES (JOUR DE PAIE, THÈME, COULEUR D'ACCENT, COMPTE)
+   RÉGLAGES
    ===================================================================== */
 function openSettingsModal() {
   const ws = state.workspace;
@@ -1947,12 +2725,12 @@ function openSettingsModal() {
     <form onsubmit="saveSettings(event)" class="space-y-3.5">
       <div class="grid grid-cols-2 gap-2.5">
         <div>
-          <label class="text-xs muted">Jour de paie (1–31)</label>
+          <label class="text-xs muted">Jour de paie habituel (1–31)</label>
           <input id="stPayday" type="number" min="1" max="31" value="${ws.payday}" class="input-field mt-1" />
         </div>
         <div>
           <label class="text-xs muted">Salaire prévisionnel (€)</label>
-          <input id="stSalary" type="number" step="10" inputmode="decimal" value="${ws.expected_salary}" class="input-field mt-1" />
+          <input id="stSalary" type="text" inputmode="decimal" value="${ws.expected_salary}" class="input-field mt-1" />
         </div>
       </div>
 
@@ -1982,9 +2760,10 @@ function openSettingsModal() {
 
 async function saveSettings(e) {
   e.preventDefault();
+  const sal = parseNum(document.getElementById('stSalary').value);
   const payload = {
     payday: Math.min(31, Math.max(1, Number(document.getElementById('stPayday').value || 28))),
-    expected_salary: Number(document.getElementById('stSalary').value || 0),
+    expected_salary: isNaN(sal) ? 0 : round2(sal),
     theme: document.getElementById('stTheme').value,
     accent_color: document.getElementById('stAccent').value
   };
@@ -1997,9 +2776,9 @@ async function saveSettings(e) {
 }
 
 /* =====================================================================
-   DÉMARRAGE
+   DÉMARRAGE & SERVICE WORKER
    ===================================================================== */
-  if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js');
 }
 bootApp();

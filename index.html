@@ -50,6 +50,7 @@
       border-radius: 0.75rem;
       padding: 0.65rem 0.85rem;
       width: 100%;
+      min-width: 0;
       outline: none;
     }
     .input-field:focus { border-color: var(--accent); }
@@ -132,7 +133,7 @@
       </div>
     </div>
 
-    <!-- Bandeau d'alerte paiements manuels à faire -->
+    <!-- Bandeau paiements à valider -->
     <button id="manualAlertBanner" onclick="openScheduledModal()" class="hidden w-full mt-2.5 px-3.5 py-2 rounded-xl text-left text-xs flex items-center justify-between shadow-sm" style="background:#B56E58; color:#FAF7F2;">
       <span id="manualAlertText" class="font-medium"></span>
       <span class="underline ml-2 shrink-0">Voir</span>
@@ -172,11 +173,11 @@
 </div>
 
 <!-- Toast discret -->
-<div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-medium shadow-lg accent-bg"></div>
+<div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-medium shadow-lg accent-bg max-w-[90vw] text-center"></div>
 
 <script>
 /* =====================================================================
-   CONFIGURATION SUPABASE — REMPLACE LES 2 VALEURS CI-DESSOUS
+   CONFIGURATION SUPABASE
    ===================================================================== */
 const SUPABASE_URL = 'https://shfphzepsbairspqfgap.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_EA03zPR6T8UEiSk0JOvKWQ_-AKhlpcI';
@@ -222,25 +223,56 @@ const state = {
   authMode: 'login',
   charts: [],
   justDragged: false,
-  reorderDebts: false
+  reorderDebts: false,
+  editReturn: null
 };
 
-// Dispatcher global unique pour le glisser-déposer (budgets + dettes)
 window._activeDragMove = null;
 window._activeDragEnd = null;
 window.addEventListener('mousemove', (e) => { if (window._activeDragMove) window._activeDragMove(e); });
 window.addEventListener('mouseup', () => { if (window._activeDragEnd) window._activeDragEnd(); });
 
 /* =====================================================================
-   UTILITAIRES NOMBRES (NÉGATIFS + VIRGULE), DATES, CYCLES, DEADLINE
+   UTILITAIRES
    ===================================================================== */
+async function sbRun(promise) {
+  const res = await promise;
+  if (res.error) {
+    console.error(res.error);
+    toast('Erreur : ' + (res.error.message || 'opération impossible'), true);
+    throw res.error;
+  }
+  return res;
+}
+
+function armDelete(btn, fn) {
+  if (btn.dataset.armed === '1') {
+    btn.dataset.armed = '0';
+    fn();
+  } else {
+    btn.dataset.armed = '1';
+    const orig = btn.textContent;
+    btn.textContent = 'Confirmer ?';
+    btn.style.background = '#B91C1C';
+    btn.style.color = '#FAF7F2';
+    setTimeout(() => {
+      if (btn && btn.isConnected && btn.dataset.armed === '1') {
+        btn.dataset.armed = '0';
+        btn.textContent = orig;
+        btn.style.background = '';
+        btn.style.color = '';
+      }
+    }, 4000);
+  }
+}
+
 function esc(str) {
   return String(str ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
 function parseNum(v) {
   if (v === null || v === undefined) return NaN;
-  const s = String(v).trim().replace(/\s/g, '').replace(',', '.');
+  const s = String(v).trim().replace(/[\s\u00A0\u202F]/g, '').replace(',', '.');
   if (!s || s === '-' || s === '+') return NaN;
   return parseFloat(s);
 }
@@ -254,6 +286,12 @@ function fmtMoney(n) {
   return num.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 }
 
+function getSavingsBreakdown() {
+  const base = round2(Number(state.workspace?.base_savings || 0));
+  const pots = round2(state.savingsPots.reduce((s, p) => s + Number(p.balance || 0), 0));
+  return { base, pots, total: round2(base + pots) };
+}
+
 function toggleSign(inputId) {
   const el = document.getElementById(inputId);
   if (!el) return;
@@ -265,9 +303,9 @@ function toggleSign(inputId) {
 
 function signedInputHtml(id, value = '', placeholder = '0,00', extraClass = '') {
   return `
-    <div class="flex gap-1.5 items-stretch">
+    <div class="flex gap-1.5 items-stretch min-w-0 w-full">
       <button type="button" onclick="toggleSign('${id}')" class="px-3 rounded-xl card-soft font-bold text-sm shrink-0" title="Inverser le signe (+/-)">±</button>
-      <input id="${id}" type="text" inputmode="decimal" value="${esc(value)}" placeholder="${esc(placeholder)}" class="input-field ${extraClass}" />
+      <input id="${id}" type="text" inputmode="decimal" value="${esc(value)}" placeholder="${esc(placeholder)}" class="input-field min-w-0 flex-1 ${extraClass}" />
     </div>`;
 }
 
@@ -421,12 +459,14 @@ function getScheduledOccurrencesInCycle(p, cycleStart, cycleEnd, includeOverdue 
   return results;
 }
 
-function toast(msg) {
+function toast(msg, isError = false) {
   const el = document.getElementById('toast');
   el.textContent = msg;
+  el.style.background = isError ? '#B91C1C' : 'var(--accent)';
+  el.style.color = '#FAF7F2';
   el.classList.remove('hidden');
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+  window._toastTimer = setTimeout(() => el.classList.add('hidden'), isError ? 4200 : 2400);
 }
 
 function applyTheme() {
@@ -530,7 +570,9 @@ async function bootApp() {
   document.getElementById('authScreen').classList.add('hidden');
   document.getElementById('appScreen').classList.remove('hidden');
 
-  let { data: wsList } = await sb.from('workspaces').select('*').order('created_at', { ascending: true });
+  let { data: wsList, error: wsReadErr } = await sb.from('workspaces').select('*').order('created_at', { ascending: true });
+  if (wsReadErr) { alert('Erreur lecture espace : ' + wsReadErr.message); return; }
+
   if (!wsList || wsList.length === 0) {
     const { data: newWs, error: wsErr } = await sb.from('workspaces').insert({
       name: 'Mon espace',
@@ -538,6 +580,7 @@ async function bootApp() {
       payday: 28,
       theme: 'light',
       accent_color: '#B56E58',
+      base_savings: 0,
       annual_savings_goal: 2400,
       monthly_savings_goal: 200,
       savings_goal_enabled: true,
@@ -571,13 +614,10 @@ async function bootApp() {
       { workspace_id: newWs.id, name: 'Remboursement', type: 'income' }
     ]);
 
-    await sb.from('savings_pots').insert([
-      { workspace_id: newWs.id, name: 'Sécurité', icon: '🌱', color_key: 'sauge', balance: 0, target: 2000 }
-    ]);
-
     state.workspace = newWs;
   } else {
     state.workspace = wsList[0];
+    if (state.workspace.base_savings === undefined || state.workspace.base_savings === null) state.workspace.base_savings = 0;
     if (state.workspace.savings_goal_enabled === undefined) state.workspace.savings_goal_enabled = true;
     if (state.workspace.monthly_savings_goal === undefined) state.workspace.monthly_savings_goal = round2(Number(state.workspace.annual_savings_goal || 0) / 12);
     if (!state.workspace.cycle_end_overrides) state.workspace.cycle_end_overrides = {};
@@ -589,7 +629,8 @@ async function bootApp() {
 
 async function loadAllData() {
   const wsId = state.workspace.id;
-  const [bRes, cRes, sRes, dRes, tRes, pRes, fRes] = await Promise.all([
+  const [wsRes, bRes, cRes, sRes, dRes, tRes, pRes, fRes] = await Promise.all([
+    sb.from('workspaces').select('*').eq('id', wsId).single(),
     sb.from('budgets').select('*').eq('workspace_id', wsId).order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
     sb.from('categories').select('*').eq('workspace_id', wsId).order('name', { ascending: true }),
     sb.from('savings_pots').select('*').eq('workspace_id', wsId).order('created_at', { ascending: true }),
@@ -599,6 +640,10 @@ async function loadAllData() {
     sb.from('forecast_overrides').select('*').eq('workspace_id', wsId)
   ]);
 
+  if (wsRes.data) {
+    state.workspace = wsRes.data;
+    if (state.workspace.base_savings === undefined || state.workspace.base_savings === null) state.workspace.base_savings = 0;
+  }
   state.budgets = bRes.data || [];
   state.categories = cRes.data || [];
   state.savingsPots = sRes.data || [];
@@ -611,7 +656,7 @@ async function loadAllData() {
 }
 
 /* =====================================================================
-   MODALE DURÉE DU CYCLE (DATE DE FIN PERSONNALISABLE PAR MOIS)
+   MODALE DURÉE DU CYCLE
    ===================================================================== */
 function openCycleModal() {
   const cycle = getCycleRange(state.workspace.payday, 0);
@@ -641,7 +686,7 @@ async function saveCycleEnd(e, monthKey) {
   e.preventDefault();
   const newEnd = document.getElementById('cyEndInput').value;
   const overrides = { ...(state.workspace.cycle_end_overrides || {}), [monthKey]: newEnd };
-  await sb.from('workspaces').update({ cycle_end_overrides: overrides }).eq('id', state.workspace.id);
+  await sbRun(sb.from('workspaces').update({ cycle_end_overrides: overrides }).eq('id', state.workspace.id));
   state.workspace.cycle_end_overrides = overrides;
   closeModal();
   renderAll();
@@ -651,7 +696,7 @@ async function saveCycleEnd(e, monthKey) {
 async function resetCycleEnd(monthKey) {
   const overrides = { ...(state.workspace.cycle_end_overrides || {}) };
   delete overrides[monthKey];
-  await sb.from('workspaces').update({ cycle_end_overrides: overrides }).eq('id', state.workspace.id);
+  await sbRun(sb.from('workspaces').update({ cycle_end_overrides: overrides }).eq('id', state.workspace.id));
   state.workspace.cycle_end_overrides = overrides;
   closeModal();
   renderAll();
@@ -691,7 +736,7 @@ function renderAll() {
     badge.classList.add('hidden');
   }
 
- const todayISO = toLocalISO(new Date());
+  const todayISO = toLocalISO(new Date());
   const banner = document.getElementById('manualAlertBanner');
   if (todayISO >= cycle.startISO && dueList.length > 0) {
     document.getElementById('manualAlertText').textContent = '🔔 Paiements à valider';
@@ -712,7 +757,7 @@ async function moveWidget(key, dir) {
   [order[idx], order[target]] = [order[target], order[idx]];
   state.workspace.widget_order = order;
   renderHome();
-  await sb.from('workspaces').update({ widget_order: order }).eq('id', state.workspace.id);
+  await sbRun(sb.from('workspaces').update({ widget_order: order }).eq('id', state.workspace.id));
 }
 
 function renderHome() {
@@ -745,7 +790,7 @@ function renderHome() {
     onSave: async () => {
       await Promise.all(state.budgets.map((b, i) => {
         b.sort_order = i;
-        return sb.from('budgets').update({ sort_order: i }).eq('id', b.id);
+        return sbRun(sb.from('budgets').update({ sort_order: i }).eq('id', b.id));
       }));
       toast('Ordre des budgets enregistré');
     }
@@ -769,14 +814,13 @@ function renderHome() {
       const active = state.debts.filter(d => !d.is_settled);
       await Promise.all(active.map((d, i) => {
         d.sort_order = i;
-        return sb.from('debts').update({ sort_order: i }).eq('id', d.id);
+        return sbRun(sb.from('debts').update({ sort_order: i }).eq('id', d.id));
       }));
       toast('Ordre des dettes enregistré');
     }
   });
 }
 
-/* Moteur générique de glisser-déposer par appui long (mobile & PC) */
 function attachLongPressReorder({ containerId, attr, onSwap, onSave }) {
   const container = document.getElementById(containerId);
   if (!container) return;
@@ -925,7 +969,7 @@ function renderScheduledWidget(arrows) {
       <div class="card rounded-2xl p-3.5 space-y-2">
         ${dueNow.length > 0 ? `
           <div class="flex items-center justify-between text-xs pb-1.5 border-b" style="border-color: var(--border);">
-            <span class="muted">Restant à passer ce cycle : <strong>${fmtMoney(remainingFixedOut)}</strong></span>
+            <span class="muted">Restant à valider : <strong>${fmtMoney(remainingFixedOut)}</strong></span>
             ${autoDueCount > 0 ? `<button onclick="validateAllAutoScheduled(false)" class="px-2.5 py-1 rounded-lg font-semibold accent-bg">✓ Auto (${autoDueCount})</button>` : ''}
           </div>` : ''}
         <div>
@@ -953,7 +997,7 @@ function renderSavingsWidget(arrows) {
   const goal = Number(state.workspace.annual_savings_goal || 0);
   const monthlyGoal = Number(state.workspace.monthly_savings_goal || 0);
   const pct = goal > 0 ? Math.min(100, Math.max(0, Math.round((savedThisYear / goal) * 100))) : 0;
-  const totalSavings = state.savingsPots.reduce((s, p) => s + Number(p.balance), 0);
+  const { total: totalSavings } = getSavingsBreakdown();
 
   const potsChips = state.savingsPots.map(p => `
     <div class="px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" style="background:${colorHex(p.color_key)}; color:#FAF7F2;">
@@ -989,9 +1033,7 @@ function renderSavingsWidget(arrows) {
               <span>Ce cycle : ${fmtMoney(savedThisCycle)} / ${fmtMoney(monthlyGoal)}</span>
             </div>
           </div>` : ''}
-        <div class="flex flex-wrap gap-1.5 pt-0.5">
-          ${potsChips || '<span class="text-xs muted">Clique pour ajouter ou mettre à jour une cagnotte</span>'}
-        </div>
+        ${potsChips ? `<div class="flex flex-wrap gap-1.5 pt-0.5">${potsChips}</div>` : ''}
       </div>
     </section>`;
 }
@@ -1007,7 +1049,7 @@ async function moveDebtOrder(debtId, dir) {
   renderHome();
   await Promise.all(active.map((d, i) => {
     d.sort_order = i;
-    return sb.from('debts').update({ sort_order: i }).eq('id', d.id);
+    return sbRun(sb.from('debts').update({ sort_order: i }).eq('id', d.id));
   }));
 }
 
@@ -1090,11 +1132,17 @@ function applyTxDeltaInMemory(tx, factor, touched) {
     b.balance = round2(Number(b.balance) + delta);
     touched.budgets.add(id);
   };
-  const touchPot = (id, delta) => {
-    const p = state.savingsPots.find(x => x.id === id);
-    if (!p) return;
-    p.balance = round2(Number(p.balance) + delta);
-    touched.pots.add(id);
+  const touchSavings = (potId, delta) => {
+    if (potId) {
+      const p = state.savingsPots.find(x => x.id === potId);
+      if (p) {
+        p.balance = round2(Number(p.balance) + delta);
+        touched.pots.add(potId);
+        return;
+      }
+    }
+    state.workspace.base_savings = round2(Number(state.workspace.base_savings || 0) + delta);
+    touched.workspace = true;
   };
   const touchDebt = (id, deltaRem) => {
     const d = state.debts.find(x => x.id === id);
@@ -1115,38 +1163,42 @@ function applyTxDeltaInMemory(tx, factor, touched) {
     if (tx.to_budget_id) touchBudget(tx.to_budget_id, amt);
   } else if (tx.type === 'savings_in') {
     if (tx.budget_id) touchBudget(tx.budget_id, -amt);
-    if (tx.savings_pot_id) touchPot(tx.savings_pot_id, amt);
+    touchSavings(tx.savings_pot_id, amt);
     if (tx.debt_id) touchDebt(tx.debt_id, -amt);
   } else if (tx.type === 'savings_out') {
     if (tx.budget_id) touchBudget(tx.budget_id, amt);
-    if (tx.savings_pot_id) touchPot(tx.savings_pot_id, -amt);
+    touchSavings(tx.savings_pot_id, -amt);
   }
 }
 
 async function flushTouched(touched) {
   const jobs = [];
+  if (touched.workspace) {
+    jobs.push(sbRun(sb.from('workspaces').update({ base_savings: state.workspace.base_savings }).eq('id', state.workspace.id)));
+  }
   touched.budgets.forEach(id => {
     const b = state.budgets.find(x => x.id === id);
-    if (b) jobs.push(sb.from('budgets').update({ balance: b.balance }).eq('id', id));
+    if (b) jobs.push(sbRun(sb.from('budgets').update({ balance: b.balance }).eq('id', id)));
   });
   touched.pots.forEach(id => {
     const p = state.savingsPots.find(x => x.id === id);
-    if (p) jobs.push(sb.from('savings_pots').update({ balance: p.balance }).eq('id', id));
+    if (p) jobs.push(sbRun(sb.from('savings_pots').update({ balance: p.balance }).eq('id', id)));
   });
   touched.debts.forEach(id => {
     const d = state.debts.find(x => x.id === id);
-    if (d) jobs.push(sb.from('debts').update({ remaining_amount: d.remaining_amount, is_settled: d.is_settled }).eq('id', id));
+    if (d) jobs.push(sbRun(sb.from('debts').update({ remaining_amount: d.remaining_amount, is_settled: d.is_settled }).eq('id', id)));
   });
   await Promise.all(jobs);
 }
 
 /* =====================================================================
-   MODALE + RAPIDE : DÉPENSE / REVENU / TRANSFERT (Y COMPRIS VERS DETTE)
+   MODALE + RAPIDE : DÉPENSE / REVENU / TRANSFERT
    ===================================================================== */
 function openQuickAddModal(tab = 'expense', presetBudgetId = null) {
   const defaultIncomeBudget = state.budgets.find(b => b.is_default_income) || state.budgets[0];
   const chosenBudgetId = presetBudgetId || (defaultIncomeBudget ? defaultIncomeBudget.id : '');
   const todayISO = toLocalISO(new Date());
+  const sav = getSavingsBreakdown();
 
   const budgetOpts = state.budgets.map(b =>
     `<option value="b:${b.id}" ${b.id === chosenBudgetId ? 'selected' : ''}>${esc(b.icon)} ${esc(b.name)} (${fmtMoney(b.balance)})</option>`
@@ -1154,9 +1206,10 @@ function openQuickAddModal(tab = 'expense', presetBudgetId = null) {
   const budgetOnlyOpts = state.budgets.map(b =>
     `<option value="${b.id}" ${b.id === chosenBudgetId ? 'selected' : ''}>${esc(b.icon)} ${esc(b.name)} (${fmtMoney(b.balance)})</option>`
   ).join('');
-  const potOpts = state.savingsPots.map(p =>
-    `<option value="s:${p.id}">${esc(p.icon)} Épargne : ${esc(p.name)} (${fmtMoney(p.balance)})</option>`
-  ).join('');
+  const potOpts = `<option value="s:general">🌱 Épargne libre (${fmtMoney(sav.base)})</option>` +
+    state.savingsPots.map(p =>
+      `<option value="s:${p.id}">${esc(p.icon)} Cagnotte : ${esc(p.name)} (${fmtMoney(p.balance)})</option>`
+    ).join('');
 
   const repayableDebts = state.debts.filter(d => !d.is_settled && (d.kind === 'i_owe' || d.kind === 'to_myself'));
   const owedToMeDebts = state.debts.filter(d => !d.is_settled && d.kind === 'owed_to_me');
@@ -1197,18 +1250,22 @@ function openQuickAddModal(tab = 'expense', presetBudgetId = null) {
           <label class="text-xs muted font-medium">Depuis</label>
           <select id="qaFrom" class="input-field mt-1">
             <optgroup label="Budgets">${budgetOpts}</optgroup>
-            ${potOpts ? `<optgroup label="Épargne">${potOpts}</optgroup>` : ''}
+            <optgroup label="Épargne">${potOpts}</optgroup>
             ${debtFromOpts}
           </select>
         </div>
         <div>
           <label class="text-xs muted font-medium">Vers</label>
-          <select id="qaTo" class="input-field mt-1">
+          <select id="qaTo" onchange="updateTransferDebtHint()" class="input-field mt-1">
             <optgroup label="Budgets">${budgetOpts}</optgroup>
-            ${potOpts ? `<optgroup label="Épargne">${potOpts}</optgroup>` : ''}
+            <optgroup label="Épargne">${potOpts}</optgroup>
             ${debtToOpts}
           </select>
         </div>
+        <label id="qaTransferSavingsOpt" class="hidden flex items-center gap-2 text-xs p-2.5 rounded-xl card-soft">
+          <input id="qaTransferAlsoSavings" type="checkbox" class="w-4 h-4 shrink-0" />
+          <span>Créditer aussi mon épargne en même temps</span>
+        </label>
       </div>
 
       <div id="qaCategoryWrap">
@@ -1245,6 +1302,21 @@ function openQuickAddModal(tab = 'expense', presetBudgetId = null) {
   setTimeout(() => document.getElementById('qaAmount')?.focus(), 50);
 }
 
+function updateTransferDebtHint() {
+  const toVal = document.getElementById('qaTo')?.value || '';
+  const box = document.getElementById('qaTransferSavingsOpt');
+  if (!box) return;
+  if (toVal.startsWith('d:')) {
+    const d = state.debts.find(x => x.id === toVal.slice(2));
+    const show = Boolean(d && d.kind === 'to_myself');
+    box.classList.toggle('hidden', !show);
+    if (!show) document.getElementById('qaTransferAlsoSavings').checked = false;
+  } else {
+    box.classList.add('hidden');
+    document.getElementById('qaTransferAlsoSavings').checked = false;
+  }
+}
+
 function switchQATab(tab) {
   document.getElementById('qaType').value = tab;
   ['expense','income','transfer'].forEach(t => {
@@ -1258,7 +1330,9 @@ function switchQATab(tab) {
   document.getElementById('qaBadgeWrap').classList.toggle('hidden', isTransfer);
   document.getElementById('qaBudgetLabel').textContent = tab === 'income' ? 'Vers le budget' : 'Depuis le budget';
 
-  if (!isTransfer) {
+  if (isTransfer) {
+    updateTransferDebtHint();
+  } else {
     const list = window._qaCats[tab] || [];
     document.getElementById('qaCatChips').innerHTML = list.map(c =>
       `<button type="button" data-cat="${esc(c.name)}" onclick="document.getElementById('qaCategory').value=this.dataset.cat" class="px-2.5 py-1 rounded-lg text-xs card-soft hover:opacity-80">${esc(c.name)}</button>`
@@ -1270,11 +1344,11 @@ async function submitQuickAdd(e) {
   e.preventDefault();
   const type = document.getElementById('qaType').value;
   const amount = round2(parseNum(document.getElementById('qaAmount').value));
-  if (isNaN(amount) || amount === 0) { toast('Entre un montant valide (différent de 0)'); return; }
+  if (isNaN(amount) || amount === 0) { toast('Entre un montant valide (différent de 0)', true); return; }
   const date = document.getElementById('qaDate').value;
   const note = document.getElementById('qaNote').value.trim();
   const wsId = state.workspace.id;
-  const touched = { budgets: new Set(), pots: new Set(), debts: new Set() };
+  const touched = { workspace: false, budgets: new Set(), pots: new Set(), debts: new Set() };
 
   if (type === 'expense' || type === 'income') {
     const budgetId = document.getElementById('qaBudgetId').value;
@@ -1282,66 +1356,82 @@ async function submitQuickAdd(e) {
     const badge = document.getElementById('qaBadge').value.trim();
 
     if (catName && !state.categories.some(c => c.name.toLowerCase() === catName.toLowerCase() && c.type === type)) {
-      await sb.from('categories').insert({ workspace_id: wsId, name: catName, type });
+      await sbRun(sb.from('categories').insert({ workspace_id: wsId, name: catName, type }));
     }
 
     const tx = {
       workspace_id: wsId, type, amount, budget_id: budgetId,
       category_name: catName, tag_badge: badge || null, note: note || null, date
     };
-    await sb.from('transactions').insert(tx);
+    await sbRun(sb.from('transactions').insert(tx));
     applyTxDeltaInMemory(tx, 1, touched);
     await flushTouched(touched);
     toast(type === 'income' ? 'Revenu ajouté' : 'Dépense notée');
   } else {
     const fromVal = document.getElementById('qaFrom').value;
     const toVal = document.getElementById('qaTo').value;
-    if (fromVal === toVal) { toast('Choisis deux destinations différentes'); return; }
+    if (fromVal === toVal) { toast('Choisis deux destinations différentes', true); return; }
     const [fKind, fId] = fromVal.split(':');
     const [tKind, tId] = toVal.split(':');
 
     if (fKind === 'b' && tKind === 'd') {
       const d = state.debts.find(x => x.id === tId);
-      const tx = d.kind === 'to_myself'
+      const alsoSavings = Boolean(d && d.kind === 'to_myself' && document.getElementById('qaTransferAlsoSavings')?.checked);
+      const tx = alsoSavings
         ? { workspace_id: wsId, type: 'savings_in', amount, budget_id: fId, savings_pot_id: d.savings_pot_id || null, debt_id: d.id, category_name: 'Remboursement épargne', note: note || d.label, date }
         : { workspace_id: wsId, type: 'expense', amount, budget_id: fId, debt_id: d.id, category_name: 'Remboursement dette', note: note || d.label, date };
-      await sb.from('transactions').insert(tx);
+      await sbRun(sb.from('transactions').insert(tx));
       applyTxDeltaInMemory(tx, 1, touched);
       await flushTouched(touched);
-      toast('Remboursement de dette effectué');
+      toast('Remboursement effectué');
     } else if (fKind === 'd' && tKind === 'b') {
       const d = state.debts.find(x => x.id === fId);
       const tx = { workspace_id: wsId, type: 'income', amount, budget_id: tId, debt_id: d.id, category_name: 'Remboursement', note: note || d.label, date };
-      await sb.from('transactions').insert(tx);
+      await sbRun(sb.from('transactions').insert(tx));
       applyTxDeltaInMemory(tx, 1, touched);
       await flushTouched(touched);
       toast('Remboursement reçu');
     } else if (fKind === 'b' && tKind === 'b') {
       const tx = { workspace_id: wsId, type: 'transfer', amount, budget_id: fId, to_budget_id: tId, note: note || null, date };
-      await sb.from('transactions').insert(tx);
+      await sbRun(sb.from('transactions').insert(tx));
       applyTxDeltaInMemory(tx, 1, touched);
       await flushTouched(touched);
       toast('Transfert effectué');
     } else if (fKind === 'b' && tKind === 's') {
-      const tx = { workspace_id: wsId, type: 'savings_in', amount, budget_id: fId, savings_pot_id: tId, note: note || null, date };
-      await sb.from('transactions').insert(tx);
+      const potId = tId === 'general' ? null : tId;
+      const tx = { workspace_id: wsId, type: 'savings_in', amount, budget_id: fId, savings_pot_id: potId, note: note || null, date };
+      await sbRun(sb.from('transactions').insert(tx));
       applyTxDeltaInMemory(tx, 1, touched);
       await flushTouched(touched);
       toast('Transféré vers l\'épargne');
     } else if (fKind === 's' && tKind === 'b') {
-      const tx = { workspace_id: wsId, type: 'savings_out', amount, budget_id: tId, savings_pot_id: fId, note: note || null, date };
-      await sb.from('transactions').insert(tx);
+      const potId = fId === 'general' ? null : fId;
+      const tx = { workspace_id: wsId, type: 'savings_out', amount, budget_id: tId, savings_pot_id: potId, note: note || null, date };
+      await sbRun(sb.from('transactions').insert(tx));
       applyTxDeltaInMemory(tx, 1, touched);
       await flushTouched(touched);
       toast('Retiré de l\'épargne');
     } else if (fKind === 's' && tKind === 's') {
-      const fp = state.savingsPots.find(p => p.id === fId);
-      const tp = state.savingsPots.find(p => p.id === tId);
-      await sb.from('savings_pots').update({ balance: round2(Number(fp.balance) - amount) }).eq('id', fId);
-      await sb.from('savings_pots').update({ balance: round2(Number(tp.balance) + amount) }).eq('id', tId);
-      toast('Transfert entre cagnottes effectué');
+      if (fId === 'general') {
+        state.workspace.base_savings = round2(Number(state.workspace.base_savings || 0) - amount);
+        touched.workspace = true;
+      } else {
+        const fp = state.savingsPots.find(p => p.id === fId);
+        fp.balance = round2(Number(fp.balance) - amount);
+        touched.pots.add(fId);
+      }
+      if (tId === 'general') {
+        state.workspace.base_savings = round2(Number(state.workspace.base_savings || 0) + amount);
+        touched.workspace = true;
+      } else {
+        const tp = state.savingsPots.find(p => p.id === tId);
+        tp.balance = round2(Number(tp.balance) + amount);
+        touched.pots.add(tId);
+      }
+      await flushTouched(touched);
+      toast('Répartition d\'épargne mise à jour');
     } else {
-      toast('Combinaison non prise en charge');
+      toast('Combinaison non prise en charge', true);
       return;
     }
   }
@@ -1351,16 +1441,28 @@ async function submitQuickAdd(e) {
 }
 
 /* =====================================================================
-   MODIFIER OU SUPPRIMER N'IMPORTE QUELLE OPÉRATION + HISTORIQUE GLOBAL
+   MODIFIER OU SUPPRIMER N'IMPORTE QUELLE OPÉRATION
    ===================================================================== */
-function openEditTransactionModal(txId, returnTo = null) {
+function returnFromEdit() {
+  const r = state.editReturn;
+  state.editReturn = null;
+  if (!r) { closeModal(); return; }
+  if (r.view === 'budget') openBudgetDetail(r.arg);
+  else if (r.view === 'history') openHistoryModal(r.arg || 'all');
+  else if (r.view === 'savings') openSavingsDetail();
+  else if (r.view === 'debt') openDebtActionModal(r.arg);
+  else closeModal();
+}
+
+function openEditTransactionModal(txId, returnView = null, returnArg = null) {
   const t = state.transactions.find(x => x.id === txId);
   if (!t) return;
+  state.editReturn = returnView ? { view: returnView, arg: returnArg } : null;
 
   const budgetOpts = (sel) => state.budgets.map(b =>
     `<option value="${b.id}" ${b.id === sel ? 'selected' : ''}>${esc(b.icon)} ${esc(b.name)}</option>`
   ).join('');
-  const potOpts = (sel) => `<option value="">Aucune</option>` + state.savingsPots.map(p =>
+  const potOpts = (sel) => `<option value="">Épargne libre (générale)</option>` + state.savingsPots.map(p =>
     `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.icon)} ${esc(p.name)}</option>`
   ).join('');
 
@@ -1372,13 +1474,17 @@ function openEditTransactionModal(txId, returnTo = null) {
     savings_out: 'Depuis épargne'
   };
 
+  const linkedDebt = t.debt_id ? state.debts.find(d => d.id === t.debt_id) : null;
+
   openModal(`
     <div class="flex items-center justify-between mb-4">
       <h3 class="font-bold text-lg">Modifier : ${typeLabels[t.type] || t.type}</h3>
-      <button onclick="${returnTo || 'closeModal()'}" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+      <button onclick="returnFromEdit()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
     </div>
 
-    <form onsubmit="saveEditedTransaction(event,'${t.id}','${esc(returnTo || '')}')" class="space-y-3">
+    ${linkedDebt ? `<div class="card-soft rounded-xl px-3 py-2 text-xs mb-3 muted">Liée à la dette : <strong>${esc(linkedDebt.label)}</strong>. La modifier ou la supprimer réajustera automatiquement les soldes concernés.</div>` : ''}
+
+    <form onsubmit="saveEditedTransaction(event,'${t.id}')" class="space-y-3">
       <div>
         <label class="text-xs muted font-medium">Montant (€)</label>
         <div class="mt-1">${signedInputHtml('etAmount', t.amount, '0,00', 'text-xl font-bold text-center')}</div>
@@ -1422,7 +1528,7 @@ function openEditTransactionModal(txId, returnTo = null) {
             <select id="etBudget" class="input-field mt-1 text-sm">${budgetOpts(t.budget_id)}</select>
           </div>
           <div>
-            <label class="text-xs muted">Cagnotte épargne</label>
+            <label class="text-xs muted">Destination épargne</label>
             <select id="etPot" class="input-field mt-1 text-sm">${potOpts(t.savings_pot_id)}</select>
           </div>
         </div>` : ''}
@@ -1444,19 +1550,19 @@ function openEditTransactionModal(txId, returnTo = null) {
       </div>
 
       <div class="flex gap-2 pt-2">
-        <button type="button" onclick="deleteTransaction('${t.id}','${esc(returnTo || '')}')" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer</button>
+        <button type="button" onclick="armDelete(this, () => deleteTransaction('${t.id}'))" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft transition">Supprimer</button>
         <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">Enregistrer</button>
       </div>
     </form>
   `);
 }
 
-async function saveEditedTransaction(e, txId, returnTo) {
+async function saveEditedTransaction(e, txId) {
   e.preventDefault();
   const oldTx = state.transactions.find(x => x.id === txId);
   if (!oldTx) return;
   const amount = round2(parseNum(document.getElementById('etAmount').value));
-  if (isNaN(amount) || amount === 0) { toast('Montant invalide'); return; }
+  if (isNaN(amount) || amount === 0) { toast('Montant invalide', true); return; }
 
   const newTx = {
     type: document.getElementById('etType').value,
@@ -1471,41 +1577,43 @@ async function saveEditedTransaction(e, txId, returnTo) {
     debt_id: oldTx.debt_id || null
   };
 
-  const touched = { budgets: new Set(), pots: new Set(), debts: new Set() };
+  const touched = { workspace: false, budgets: new Set(), pots: new Set(), debts: new Set() };
   applyTxDeltaInMemory(oldTx, -1, touched);
   applyTxDeltaInMemory(newTx, 1, touched);
 
-  await sb.from('transactions').update(newTx).eq('id', txId);
+  await sbRun(sb.from('transactions').update(newTx).eq('id', txId));
   await flushTouched(touched);
   await loadAllData();
   toast('Opération modifiée');
-  if (returnTo) eval(returnTo);
-  else closeModal();
+  returnFromEdit();
 }
 
-async function deleteTransaction(txId, returnTo = '') {
-  if (!confirm('Supprimer cette opération et réajuster les soldes ?')) return;
+async function deleteTransaction(txId) {
   const oldTx = state.transactions.find(x => x.id === txId);
   if (!oldTx) return;
 
-  const touched = { budgets: new Set(), pots: new Set(), debts: new Set() };
+  const touched = { workspace: false, budgets: new Set(), pots: new Set(), debts: new Set() };
   applyTxDeltaInMemory(oldTx, -1, touched);
-  await sb.from('transactions').delete().eq('id', txId);
+  await sbRun(sb.from('transactions').delete().eq('id', txId));
   await flushTouched(touched);
   await loadAllData();
   toast('Opération supprimée');
-  if (returnTo) eval(returnTo);
-  else closeModal();
+  returnFromEdit();
 }
 
 function openHistoryModal(filter = 'all') {
-  const list = state.transactions.filter(t => filter === 'all' ? true : t.type === filter).slice(0, 60);
+  const list = state.transactions.filter(t => {
+    if (filter === 'all') return true;
+    if (filter === 'savings') return t.type === 'savings_in' || t.type === 'savings_out';
+    return t.type === filter;
+  }).slice(0, 80);
+
   const rows = list.map(t => {
     const b = state.budgets.find(x => x.id === t.budget_id);
     const sign = (t.type === 'income' || t.type === 'savings_out') ? '+' : (t.type === 'transfer' ? '⇄ ' : '-');
     const title = t.category_name || (t.type === 'transfer' ? 'Transfert' : (t.type === 'savings_in' ? 'Vers épargne' : 'Depuis épargne'));
     return `
-      <div onclick="openEditTransactionModal('${t.id}', 'openHistoryModal(\\'${filter}\\')')" class="flex items-center justify-between py-2.5 border-b last:border-0 text-sm cursor-pointer" style="border-color: var(--border);">
+      <div onclick="openEditTransactionModal('${t.id}', 'history', '${filter}')" class="flex items-center justify-between py-2.5 border-b last:border-0 text-sm cursor-pointer" style="border-color: var(--border);">
         <div class="min-w-0 pr-2">
           <div class="font-medium truncate">
             ${esc(title)}
@@ -1519,11 +1627,11 @@ function openHistoryModal(filter = 'all') {
 
   openModal(`
     <div class="flex items-center justify-between mb-3">
-      <h3 class="font-bold text-lg">Historique <span class="text-xs font-normal muted">(clic = modifier)</span></h3>
+      <h3 class="font-bold text-lg">Historique <span class="text-xs font-normal muted">(clic = modifier/suppr.)</span></h3>
       <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
     </div>
     <div class="flex gap-1 mb-3 overflow-x-auto no-scrollbar text-xs">
-      ${[['all','Tout'],['expense','Dépenses'],['income','Revenus'],['transfer','Transferts'],['savings_in','Épargne']].map(([k,lbl]) =>
+      ${[['all','Tout'],['expense','Dépenses'],['income','Revenus'],['transfer','Transferts'],['savings','Épargne']].map(([k,lbl]) =>
         `<button onclick="openHistoryModal('${k}')" class="px-2.5 py-1.5 rounded-lg shrink-0 ${filter===k?'accent-bg':'card-soft muted'}">${lbl}</button>`
       ).join('')}
     </div>
@@ -1555,7 +1663,7 @@ function openBudgetDetail(budgetId) {
 
   const recentTx = state.transactions
     .filter(t => t.budget_id === budgetId || t.to_budget_id === budgetId)
-    .slice(0, 25);
+    .slice(0, 30);
 
   const txHtml = recentTx.map(t => {
     let sign = '-';
@@ -1570,7 +1678,7 @@ function openBudgetDetail(budgetId) {
       title = 'Vers épargne';
     }
     return `
-      <div onclick="openEditTransactionModal('${t.id}', 'openBudgetDetail(\\'${budgetId}\\')')" class="flex items-center justify-between py-2 border-b last:border-0 text-sm cursor-pointer" style="border-color: var(--border);">
+      <div onclick="openEditTransactionModal('${t.id}', 'budget', '${budgetId}')" class="flex items-center justify-between py-2 border-b last:border-0 text-sm cursor-pointer" style="border-color: var(--border);">
         <div class="min-w-0 pr-2">
           <div class="font-medium truncate">
             ${esc(title)}
@@ -1632,7 +1740,7 @@ function openBudgetDetail(budgetId) {
     </div>
 
     <div>
-      <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Opérations <span class="font-normal">(clic = modifier)</span></div>
+      <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Opérations <span class="font-normal">(clic = modifier / supprimer)</span></div>
       <div>${txHtml || '<div class="text-xs muted py-3 text-center">Aucune opération sur ce budget.</div>'}</div>
     </div>
   `);
@@ -1710,7 +1818,7 @@ function openBudgetForm(budgetId = null) {
       </div>
 
       <div class="flex gap-2 pt-2">
-        ${b ? `<button type="button" onclick="deleteBudget('${b.id}')" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer</button>` : ''}
+        ${b ? `<button type="button" onclick="armDelete(this, () => deleteBudget('${b.id}'))" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft transition">Supprimer</button>` : ''}
         <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">${b ? 'Enregistrer' : 'Créer'}</button>
       </div>
     </form>
@@ -1739,12 +1847,12 @@ async function saveBudget(e, budgetId) {
   };
 
   if (payload.is_default_income) {
-    await sb.from('budgets').update({ is_default_income: false }).eq('workspace_id', state.workspace.id);
+    await sbRun(sb.from('budgets').update({ is_default_income: false }).eq('workspace_id', state.workspace.id));
   }
-  if (budgetId) await sb.from('budgets').update(payload).eq('id', budgetId);
+  if (budgetId) await sbRun(sb.from('budgets').update(payload).eq('id', budgetId));
   else {
     payload.sort_order = state.budgets.length;
-    await sb.from('budgets').insert(payload);
+    await sbRun(sb.from('budgets').insert(payload));
   }
   closeModal();
   await loadAllData();
@@ -1752,46 +1860,45 @@ async function saveBudget(e, budgetId) {
 }
 
 async function deleteBudget(id) {
-  if (!confirm('Supprimer ce carré de budget ?')) return;
-  await sb.from('budgets').delete().eq('id', id);
+  await sbRun(sb.from('budgets').delete().eq('id', id));
   closeModal();
   await loadAllData();
   toast('Budget supprimé');
 }
 
 /* =====================================================================
-   ÉPARGNE : SOLDE DIRECT, OBJECTIF MENSUEL/ANNUEL, ON/OFF, GRAPHIQUE
+   ÉPARGNE : TOTAL MODIFIABLE SANS CAGNOTTE + CAGNOTTES EN BAS
    ===================================================================== */
 function openSavingsDetail() {
   const year = new Date().getFullYear();
   const goalEnabled = state.workspace.savings_goal_enabled !== false;
+  const sav = getSavingsBreakdown();
 
   const potsHtml = state.savingsPots.map(p => {
     const pct = Number(p.target) > 0 ? Math.min(100, Math.max(0, Math.round((Number(p.balance)/Number(p.target))*100))) : 0;
     return `
-      <div class="card-soft rounded-2xl p-3 space-y-2">
-        <div class="flex items-center justify-between">
-          <div class="font-semibold text-sm">${esc(p.icon)} ${esc(p.name)}</div>
-          <button onclick="openSavingsPotForm('${p.id}')" class="text-xs muted px-2 py-0.5 rounded-lg card">Modifier ✏️</button>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <div class="flex-1">${signedInputHtml('potDirect_' + p.id, p.balance, 'Solde actuel', 'text-sm font-bold py-1.5')}</div>
-          <button onclick="quickUpdatePotBalance('${p.id}')" class="px-3 py-2 rounded-xl text-xs font-semibold accent-bg shrink-0">Mettre à jour</button>
+      <div class="card-soft rounded-2xl p-3 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="font-semibold text-sm truncate">${esc(p.icon)} ${esc(p.name)}</div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-sm font-bold">${fmtMoney(p.balance)}</span>
+            <button type="button" onclick="openSavingsPotForm('${p.id}')" class="text-xs muted px-2 py-0.5 rounded-lg card">Modifier</button>
+          </div>
         </div>
         ${Number(p.target) > 0 ? `
           <div class="h-1.5 rounded-full bg-black/10 overflow-hidden">
             <div class="h-full rounded-full" style="width:${pct}%; background:${colorHex(p.color_key)};"></div>
           </div>
           <div class="text-[11px] muted flex justify-between">
-            <span>Objectif cagnotte : ${fmtMoney(p.target)}</span>
+            <span>Objectif : ${fmtMoney(p.target)}</span>
             <span>${pct}%</span>
           </div>` : ''}
       </div>`;
   }).join('');
 
-  const recentSavTx = state.transactions.filter(t => t.type === 'savings_in' || t.type === 'savings_out').slice(0, 8);
+  const recentSavTx = state.transactions.filter(t => t.type === 'savings_in' || t.type === 'savings_out').slice(0, 10);
   const savTxHtml = recentSavTx.map(t => `
-    <div onclick="openEditTransactionModal('${t.id}', 'openSavingsDetail()')" class="flex justify-between items-center py-1.5 border-b last:border-0 text-xs cursor-pointer" style="border-color: var(--border);">
+    <div onclick="openEditTransactionModal('${t.id}', 'savings')" class="flex justify-between items-center py-2 border-b last:border-0 text-xs cursor-pointer" style="border-color: var(--border);">
       <span class="truncate pr-2">${t.date} • ${esc(t.note || (t.type==='savings_in'?'Versement':'Retrait'))}</span>
       <span class="font-semibold shrink-0 ${t.type==='savings_in'?'text-emerald-700':''}">${t.type==='savings_in'?'+':'-'}${fmtMoney(t.amount)}</span>
     </div>`).join('');
@@ -1802,6 +1909,26 @@ function openSavingsDetail() {
       <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
     </div>
 
+    <!-- 1. Épargne totale modifiable directement sans créer de cagnotte -->
+    <div class="card-soft rounded-2xl p-3.5 mb-4 space-y-2.5">
+      <div class="flex items-baseline justify-between">
+        <div>
+          <div class="text-xs muted">Épargne totale actuelle</div>
+          <div class="text-2xl font-bold">${fmtMoney(sav.total)}</div>
+        </div>
+        <button type="button" onclick="openQuickAddModal('transfer')" class="text-xs px-3 py-1.5 rounded-xl card font-semibold">⇄ Transférer</button>
+      </div>
+      ${state.savingsPots.length > 0 ? `<div class="text-[11px] muted">Dont <strong>${fmtMoney(sav.pots)}</strong> en cagnottes et <strong>${fmtMoney(sav.base)}</strong> en épargne libre.</div>` : ''}
+      <form onsubmit="updateTotalSavingsDirect(event)" class="space-y-1.5 pt-1">
+        <label class="text-[11px] muted">Entrer directement ton épargne totale (€)</label>
+        <div class="flex items-stretch gap-1.5 min-w-0">
+          <div class="flex-1 min-w-0">${signedInputHtml('totalSavingsDirect', sav.total, '0,00', 'text-sm font-bold py-1.5')}</div>
+          <button type="submit" class="px-3.5 rounded-xl text-xs font-semibold accent-bg shrink-0">Valider</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 2. Objectifs d'épargne (activables/désactivables) -->
     <div class="card-soft rounded-2xl p-3.5 mb-4 space-y-3">
       <label class="flex items-center justify-between cursor-pointer">
         <span class="text-xs font-semibold">Activer les objectifs d'épargne</span>
@@ -1824,28 +1951,34 @@ function openSavingsDetail() {
             <button type="button" onclick="syncSavingsGoals('toAnnual')" class="px-2 py-1 rounded-lg card muted">Mensuel ×12</button>
             <button type="button" onclick="syncSavingsGoals('toMonthly')" class="px-2 py-1 rounded-lg card muted">Annuel ÷12</button>
           </div>
-          <button onclick="saveSavingsGoals()" class="px-4 py-1.5 rounded-xl text-xs font-semibold accent-bg">Enregistrer</button>
+          <button type="button" onclick="saveSavingsGoals()" class="px-4 py-1.5 rounded-xl text-xs font-semibold accent-bg">Enregistrer</button>
         </div>
       </div>
     </div>
 
-    <div class="mb-4">
+    <!-- 3. Graphique d'évolution -->
+    <div class="mb-5">
       <div class="text-xs font-bold uppercase tracking-wider muted mb-2">Mouvements nets par mois (${year})</div>
       <div class="h-36"><canvas id="savingsChart"></canvas></div>
     </div>
 
-    <div class="flex items-center justify-between mb-2">
-      <div class="text-xs font-bold uppercase tracking-wider muted">Mes cagnottes <span class="font-normal">(solde modifiable)</span></div>
-      <div class="flex gap-1.5">
-        <button onclick="openQuickAddModal('transfer')" class="text-xs px-2.5 py-1 rounded-lg card-soft">⇄ Transférer</button>
-        <button onclick="openSavingsPotForm()" class="text-xs px-2.5 py-1 rounded-lg accent-bg">+ Cagnotte</button>
+    <!-- 4. Cagnottes en bas (optionnelles, pour catégoriser l'épargne) -->
+    <div class="pt-3 border-t mb-4" style="border-color: var(--border);">
+      <div class="flex items-center justify-between mb-2">
+        <div>
+          <div class="text-xs font-bold uppercase tracking-wider muted">Mes cagnottes <span class="font-normal">(optionnel)</span></div>
+          <div class="text-[10px] muted">Pour catégoriser une partie de ton épargne (Voyage, Gros achat…)</div>
+        </div>
+        <button type="button" onclick="openSavingsPotForm()" class="text-xs px-2.5 py-1.5 rounded-xl card-soft accent-text font-semibold shrink-0">+ Cagnotte</button>
+      </div>
+      <div class="space-y-2">
+        ${potsHtml || '<div class="text-xs muted py-2 text-center">Aucune cagnotte créée.</div>'}
       </div>
     </div>
-    <div class="space-y-2.5 mb-4">${potsHtml || '<div class="text-xs muted text-center py-3">Crée ta première cagnotte pour y entrer ton épargne actuelle.</div>'}</div>
 
     ${recentSavTx.length > 0 ? `
       <div>
-        <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Derniers transferts <span class="font-normal">(clic = modifier)</span></div>
+        <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Derniers transferts <span class="font-normal">(clic = modifier / supprimer)</span></div>
         <div>${savTxHtml}</div>
       </div>` : ''}
   `);
@@ -1868,6 +2001,20 @@ function openSavingsDetail() {
   }));
 }
 
+async function updateTotalSavingsDirect(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const desiredTotal = parseNum(document.getElementById('totalSavingsDirect')?.value);
+  if (isNaN(desiredTotal)) { toast('Entre un montant valide', true); return; }
+
+  const { pots } = getSavingsBreakdown();
+  const newBase = round2(desiredTotal - pots);
+  await sbRun(sb.from('workspaces').update({ base_savings: newBase }).eq('id', state.workspace.id));
+  state.workspace.base_savings = newBase;
+  renderAll();
+  openSavingsDetail();
+  toast('Épargne totale mise à jour : ' + fmtMoney(round2(desiredTotal)));
+}
+
 function syncSavingsGoals(dir) {
   if (dir === 'toAnnual') {
     const m = parseNum(document.getElementById('svMonthlyInput').value) || 0;
@@ -1881,7 +2028,7 @@ function syncSavingsGoals(dir) {
 async function toggleSavingsGoalEnabled(enabled) {
   document.getElementById('svGoalsFields').classList.toggle('hidden', !enabled);
   state.workspace.savings_goal_enabled = enabled;
-  await sb.from('workspaces').update({ savings_goal_enabled: enabled }).eq('id', state.workspace.id);
+  await sbRun(sb.from('workspaces').update({ savings_goal_enabled: enabled }).eq('id', state.workspace.id));
   renderAll();
   toast(enabled ? 'Objectifs activés' : 'Objectifs désactivés');
 }
@@ -1893,19 +2040,10 @@ async function saveSavingsGoals() {
     monthly_savings_goal: isNaN(m) ? 0 : round2(m),
     annual_savings_goal: isNaN(a) ? 0 : round2(a)
   };
-  await sb.from('workspaces').update(payload).eq('id', state.workspace.id);
+  await sbRun(sb.from('workspaces').update(payload).eq('id', state.workspace.id));
   Object.assign(state.workspace, payload);
   renderAll();
   toast('Objectifs d\'épargne mis à jour');
-}
-
-async function quickUpdatePotBalance(potId) {
-  const val = parseNum(document.getElementById('potDirect_' + potId).value);
-  if (isNaN(val)) { toast('Montant invalide'); return; }
-  await sb.from('savings_pots').update({ balance: round2(val) }).eq('id', potId);
-  await loadAllData();
-  openSavingsDetail();
-  toast('Solde d\'épargne mis à jour');
 }
 
 function openSavingsPotForm(potId = null) {
@@ -1925,12 +2063,12 @@ function openSavingsPotForm(potId = null) {
           <input id="spIcon" value="${p ? esc(p.icon) : '🌱'}" class="input-field mt-1 text-center text-xl" />
         </div>
         <div class="col-span-3">
-          <label class="text-xs muted">Nom</label>
-          <input id="spName" required value="${p ? esc(p.name) : ''}" class="input-field mt-1" placeholder="Ex : Voyage, Livret A..." />
+          <label class="text-xs muted">Nom de la catégorie</label>
+          <input id="spName" required value="${p ? esc(p.name) : ''}" class="input-field mt-1" placeholder="Ex : Voyage, Gros achat..." />
         </div>
       </div>
       <div>
-        <label class="text-xs muted">Somme déjà présente (€)</label>
+        <label class="text-xs muted">Montant alloué à cette cagnotte (€)</label>
         <div class="mt-1">${signedInputHtml('spBal', p ? p.balance : 0, '0,00')}</div>
       </div>
       <div class="grid grid-cols-2 gap-2">
@@ -1944,7 +2082,7 @@ function openSavingsPotForm(potId = null) {
         </div>
       </div>
       <div class="flex gap-2 pt-2">
-        ${p ? `<button type="button" onclick="deleteSavingsPot('${p.id}')" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer</button>` : ''}
+        ${p ? `<button type="button" onclick="armDelete(this, () => deleteSavingsPot('${p.id}'))" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft transition">Supprimer</button>` : ''}
         <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">Enregistrer</button>
       </div>
     </form>
@@ -1963,22 +2101,22 @@ async function saveSavingsPot(e, potId) {
     balance: isNaN(bal) ? 0 : round2(bal),
     target: isNaN(tgt) ? 0 : round2(tgt)
   };
-  if (potId) await sb.from('savings_pots').update(payload).eq('id', potId);
-  else await sb.from('savings_pots').insert(payload);
+  if (potId) await sbRun(sb.from('savings_pots').update(payload).eq('id', potId));
+  else await sbRun(sb.from('savings_pots').insert(payload));
   await loadAllData();
   openSavingsDetail();
   toast('Cagnotte enregistrée');
 }
 
 async function deleteSavingsPot(id) {
-  if (!confirm('Supprimer cette cagnotte ?')) return;
-  await sb.from('savings_pots').delete().eq('id', id);
+  await sbRun(sb.from('savings_pots').delete().eq('id', id));
   await loadAllData();
   openSavingsDetail();
+  toast('Cagnotte supprimée');
 }
 
 /* =====================================================================
-   DETTES : DEADLINE + SUGGESTION MENSUELLE, JAUGE %, PETITS REMBOURSEMENTS
+   DETTES : 2 MODES SÉPARÉS ("JUSTE LA DETTE" vs "VIA UN BUDGET")
    ===================================================================== */
 function updateDebtDeadlinePreview() {
   const el = document.getElementById('dfDeadlinePreview');
@@ -2003,7 +2141,7 @@ function updateDebtDeadlinePreview() {
 function openDebtForm(debtId = null) {
   const d = debtId ? state.debts.find(x => x.id === debtId) : null;
   const kind = d ? d.kind : 'owed_to_me';
-  const potOpts = `<option value="">Aucune cagnotte liée</option>` +
+  const potOpts = `<option value="">Épargne libre (générale)</option>` +
     state.savingsPots.map(p => `<option value="${p.id}" ${d && d.savings_pot_id===p.id?'selected':''}>${esc(p.icon)} ${esc(p.name)}</option>`).join('');
 
   openModal(`
@@ -2043,7 +2181,7 @@ function openDebtForm(debtId = null) {
         <div id="dfDeadlinePreview" class="hidden mt-2 px-3 py-2 rounded-xl card-soft text-xs"></div>
       </div>
       <div id="dfPotWrap" class="${kind==='to_myself'?'':'hidden'}">
-        <label class="text-xs muted">Cagnotte d'épargne à rembourser</label>
+        <label class="text-xs muted">Destination épargne (optionnel — jamais modifiée sans ton accord)</label>
         <select id="dfPot" class="input-field mt-1">${potOpts}</select>
       </div>
       <div>
@@ -2062,7 +2200,7 @@ async function saveDebt(e, debtId) {
   const init = round2(parseNum(document.getElementById('dfInitial').value));
   const remRaw = document.getElementById('dfRemaining').value.trim();
   const rem = remRaw === '' ? init : round2(parseNum(remRaw));
-  if (isNaN(init) || init <= 0 || isNaN(rem) || rem < 0) { toast('Montant invalide'); return; }
+  if (isNaN(init) || init <= 0 || isNaN(rem) || rem < 0) { toast('Montant invalide', true); return; }
 
   const payload = {
     workspace_id: state.workspace.id,
@@ -2076,18 +2214,18 @@ async function saveDebt(e, debtId) {
     note: document.getElementById('dfNote').value.trim() || null
   };
   if (debtId) {
-    await sb.from('debts').update(payload).eq('id', debtId);
+    await sbRun(sb.from('debts').update(payload).eq('id', debtId));
   } else {
     payload.sort_order = state.debts.filter(x => !x.is_settled).length;
-    await sb.from('debts').insert(payload);
+    await sbRun(sb.from('debts').insert(payload));
   }
 
   closeModal();
   await loadAllData();
-  toast(debtId ? 'Dette modifiée' : 'Dette ajoutée (hors solde)');
+  toast(debtId ? 'Dette modifiée (sans toucher tes budgets)' : 'Dette ajoutée (hors solde)');
 }
 
-function openDebtActionModal(debtId) {
+function openDebtActionModal(debtId, tab = 'only') {
   const d = state.debts.find(x => x.id === debtId);
   if (!d) return;
   const init = Number(d.initial_amount || 0);
@@ -2095,20 +2233,45 @@ function openDebtActionModal(debtId) {
   const paid = Math.max(0, round2(init - rem));
   const pct = init > 0 ? Math.min(100, Math.max(0, Math.round((paid / init) * 100))) : 0;
   const dlInfo = calcDebtDeadlineInfo(rem, d.deadline);
+  const sav = getSavingsBreakdown();
 
   const defaultBudget = state.budgets.find(b => b.is_default_income) || state.budgets[0];
-  const budgetOpts = `<option value="">Ne pas toucher mes budgets</option>` +
-    state.budgets.map(b => `<option value="${b.id}" ${defaultBudget && b.id===defaultBudget.id ? 'selected' : ''}>${esc(b.icon)} ${esc(b.name)}</option>`).join('');
-  const labelImpact = d.kind === 'owed_to_me' ? 'Créditer sur le budget :' : 'Débiter depuis le budget :';
-
-  const quickChips = [10, 20, 50, 100].filter(v => v < rem).map(v =>
-    `<button type="button" onclick="document.getElementById('drAmount').value='${v}'" class="px-2.5 py-1 rounded-lg text-xs card-soft">+${v} €</button>`
+  const budgetOpts = state.budgets.map(b =>
+    `<option value="${b.id}" ${defaultBudget && b.id===defaultBudget.id ? 'selected' : ''}>${esc(b.icon)} ${esc(b.name)} (${fmtMoney(b.balance)})</option>`
   ).join('');
+  const potOpts = `<option value="">🌱 Épargne libre (${fmtMoney(sav.base)})</option>` +
+    state.savingsPots.map(p =>
+      `<option value="${p.id}" ${d.savings_pot_id===p.id ? 'selected' : ''}>${esc(p.icon)} ${esc(p.name)} (${fmtMoney(p.balance)})</option>`
+    ).join('');
+
+  const labelImpact = d.kind === 'owed_to_me' ? 'Créditer sur le budget :' : 'Prendre sur le budget :';
+  const btnBudgetLabel = d.kind === 'owed_to_me' ? 'Recevoir sur ce budget' : 'Prendre du budget et rembourser';
+
+  const makeChips = (inputId) => {
+    const sug = (dlInfo && !dlInfo.overdue && dlInfo.monthlyAmount < rem)
+      ? `<button type="button" onclick="document.getElementById('${inputId}').value='${dlInfo.monthlyAmount}'" class="px-2.5 py-1 rounded-lg text-xs font-semibold card" style="border-color:var(--accent); color:var(--accent);">💡 ${fmtMoney(dlInfo.monthlyAmount)}</button>`
+      : '';
+    const std = [10, 20, 50, 100].filter(v => v < rem).map(v =>
+      `<button type="button" onclick="document.getElementById('${inputId}').value='${v}'" class="px-2.5 py-1 rounded-lg text-xs card-soft">+${v} €</button>`
+    ).join('');
+    const all = `<button type="button" onclick="document.getElementById('${inputId}').value='${rem}'" class="px-2.5 py-1 rounded-lg text-xs accent-bg">Tout (${fmtMoney(rem)})</button>`;
+    return sug + std + all;
+  };
 
   const defaultRepayVal = dlInfo && !dlInfo.overdue ? Math.min(dlInfo.monthlyAmount, rem) : Math.min(50, rem);
-  const schedType = d.kind === 'to_myself' ? 'self_debt' : (d.kind === 'owed_to_me' ? 'income' : 'expense');
+  const schedType = d.kind === 'owed_to_me' ? 'income' : 'expense';
   const presetAmtArg = dlInfo && !dlInfo.overdue ? dlInfo.monthlyAmount : 'null';
   const presetMonthsArg = dlInfo && !dlInfo.overdue ? dlInfo.monthsLeft : 'null';
+
+  const linkedTxs = state.transactions.filter(t => t.debt_id === d.id).slice(0, 10);
+  const linkedTxHtml = linkedTxs.map(t => {
+    const b = state.budgets.find(x => x.id === t.budget_id);
+    return `
+      <div onclick="openEditTransactionModal('${t.id}', 'debt', '${d.id}')" class="flex justify-between items-center py-2 border-b last:border-0 text-xs cursor-pointer" style="border-color: var(--border);">
+        <span class="truncate pr-2">${t.date}${b ? ' • ' + esc(b.name) : ''}${t.type==='savings_in' ? ' (+épargne)' : ''}</span>
+        <span class="font-semibold shrink-0">${fmtMoney(t.amount)}</span>
+      </div>`;
+  }).join('');
 
   openModal(`
     <div class="flex items-center justify-between mb-3">
@@ -2140,34 +2303,130 @@ function openDebtActionModal(debtId) {
     </div>
 
     ${rem > 0 ? `
-      <form onsubmit="repayDebt(event,'${d.id}')" class="space-y-3">
-        <div>
-          <label class="text-xs muted font-medium">Ajouter un remboursement (€)</label>
-          <div class="flex flex-wrap gap-1.5 mt-1.5 mb-2">
-            ${dlInfo && !dlInfo.overdue && dlInfo.monthlyAmount < rem ? `<button type="button" onclick="document.getElementById('drAmount').value='${dlInfo.monthlyAmount}'" class="px-2.5 py-1 rounded-lg text-xs font-semibold card" style="border-color:var(--accent); color:var(--accent);">💡 ${fmtMoney(dlInfo.monthlyAmount)}</button>` : ''}
-            ${quickChips}
-            <button type="button" onclick="document.getElementById('drAmount').value='${rem}'" class="px-2.5 py-1 rounded-lg text-xs accent-bg">Tout solder (${fmtMoney(rem)})</button>
+      <div class="flex rounded-xl p-1 card-soft mb-3 text-xs font-semibold">
+        <button type="button" onclick="openDebtActionModal('${d.id}', 'only')" class="flex-1 py-2 rounded-lg ${tab==='only'?'accent-bg':'muted'}">Juste la dette</button>
+        <button type="button" onclick="openDebtActionModal('${d.id}', 'budget')" class="flex-1 py-2 rounded-lg ${tab==='budget'?'accent-bg':'muted'}">Via un budget</button>
+      </div>
+
+      ${tab === 'only' ? `
+        <div class="space-y-3">
+          <p class="text-[11px] muted">Met à jour <strong>uniquement cette dette</strong>. Ne touche ni à tes budgets, ni à ton épargne.</p>
+          <form onsubmit="updateDebtOnly(event,'${d.id}','repay')" class="space-y-2.5">
+            <div>
+              <label class="text-xs muted font-medium">Remboursement à déduire de la dette (€)</label>
+              <div class="flex flex-wrap gap-1.5 mt-1.5 mb-2">${makeChips('drOnlyAmt')}</div>
+              <input id="drOnlyAmt" type="text" inputmode="decimal" value="${defaultRepayVal}" required class="input-field text-lg font-bold text-center" />
+            </div>
+            <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Mettre à jour la dette seule</button>
+          </form>
+
+          <form onsubmit="updateDebtOnly(event,'${d.id}','set')" class="pt-2.5 border-t space-y-1.5" style="border-color: var(--border);">
+            <label class="text-[11px] muted">Ou entrer directement le nouveau reste à rembourser (€)</label>
+            <div class="flex gap-1.5 items-stretch min-w-0">
+              <input id="drSetRem" type="text" inputmode="decimal" value="${rem}" class="input-field text-sm flex-1 min-w-0" />
+              <button type="submit" class="px-3.5 rounded-xl text-xs font-semibold card-soft shrink-0">Appliquer</button>
+            </div>
+          </form>
+        </div>
+      ` : `
+        <form onsubmit="repayDebtViaBudget(event,'${d.id}')" class="space-y-3">
+          <p class="text-[11px] muted">${d.kind==='owed_to_me' ? 'Ajoute la somme sur le budget choisi et diminue la dette.' : 'Déduit la somme du budget choisi et diminue la dette.'}</p>
+          <div>
+            <label class="text-xs muted font-medium">Montant (€)</label>
+            <div class="flex flex-wrap gap-1.5 mt-1.5 mb-2">${makeChips('drBudgetAmt')}</div>
+            <input id="drBudgetAmt" type="text" inputmode="decimal" value="${defaultRepayVal}" required class="input-field text-lg font-bold text-center" />
           </div>
-          <input id="drAmount" type="text" inputmode="decimal" value="${defaultRepayVal}" required class="input-field text-lg font-bold text-center" />
-        </div>
-        <div>
-          <label class="text-xs muted">${labelImpact}</label>
-          <select id="drBudget" class="input-field mt-1 text-sm">${budgetOpts}</select>
-        </div>
-        ${d.kind === 'to_myself' && d.savings_pot_id ? '<p class="text-[11px] muted">La somme sera aussi automatiquement recréditée sur ta cagnotte d\'épargne liée.</p>' : ''}
+          <div>
+            <label class="text-xs muted">${labelImpact}</label>
+            <select id="drBudgetId" required class="input-field mt-1 text-sm">${budgetOpts}</select>
+          </div>
+          ${d.kind === 'to_myself' ? `
+            <div class="card-soft rounded-xl p-2.5 space-y-2">
+              <label class="flex items-center gap-2 text-xs cursor-pointer">
+                <input id="drAlsoSavings" type="checkbox" onchange="document.getElementById('drSavingsPotWrap').classList.toggle('hidden', !this.checked)" class="w-4 h-4 shrink-0" />
+                <span>Créditer aussi mon épargne en même temps</span>
+              </label>
+              <div id="drSavingsPotWrap" class="hidden">
+                <select id="drSavingsPotId" class="input-field text-xs">${potOpts}</select>
+              </div>
+            </div>` : ''}
+          <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">${btnBudgetLabel}</button>
+        </form>
+      `}
 
-        <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Valider ce remboursement</button>
-      </form>
-
-      <button type="button" onclick="openScheduledForm(null, '${defaultBudget ? defaultBudget.id : ''}', '${schedType}', '${d.id}', ${presetAmtArg}, ${presetMonthsArg})" class="w-full mt-2.5 py-2.5 rounded-xl text-xs font-semibold card-soft">
+      <button type="button" onclick="openScheduledForm(null, '${defaultBudget ? defaultBudget.id : ''}', '${schedType}', '${d.id}', ${presetAmtArg}, ${presetMonthsArg})" class="w-full mt-3 py-2.5 rounded-xl text-xs font-semibold card-soft">
         📅 Programmer ce remboursement en récurrent${dlInfo && !dlInfo.overdue ? ` (${fmtMoney(dlInfo.monthlyAmount)} × ${dlInfo.monthsLeft})` : ''}
       </button>
     ` : '<p class="text-xs text-emerald-700 font-semibold text-center mb-3">Cette dette est entièrement soldée 🎉</p>'}
 
-    <div class="mt-3 pt-3 border-t flex justify-end" style="border-color: var(--border);">
-      <button type="button" onclick="deleteDebt('${d.id}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer la dette</button>
+    ${linkedTxs.length > 0 ? `
+      <div class="mt-4 pt-3 border-t" style="border-color: var(--border);">
+        <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Opérations liées <span class="font-normal">(clic = modifier / supprimer)</span></div>
+        <div>${linkedTxHtml}</div>
+      </div>` : ''}
+
+    <div class="mt-4 pt-3 border-t flex justify-end" style="border-color: var(--border);">
+      <button type="button" onclick="armDelete(this, () => deleteDebt('${d.id}'))" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-red-600 card-soft transition">Supprimer la dette</button>
     </div>
   `);
+}
+
+async function updateDebtOnly(e, debtId, mode) {
+  e.preventDefault();
+  const d = state.debts.find(x => x.id === debtId);
+  if (!d) return;
+
+  let newRem;
+  if (mode === 'repay') {
+    const amt = round2(parseNum(document.getElementById('drOnlyAmt').value));
+    if (isNaN(amt) || amt <= 0) { toast('Montant invalide', true); return; }
+    newRem = Math.max(0, round2(Number(d.remaining_amount) - amt));
+  } else {
+    const val = round2(parseNum(document.getElementById('drSetRem').value));
+    if (isNaN(val) || val < 0) { toast('Montant invalide', true); return; }
+    newRem = val;
+  }
+
+  await sbRun(sb.from('debts').update({
+    remaining_amount: newRem,
+    is_settled: newRem <= 0.001
+  }).eq('id', d.id));
+
+  closeModal();
+  await loadAllData();
+  toast(newRem <= 0.001 ? 'Dette soldée !' : 'Solde de la dette mis à jour (budgets inchangés)');
+}
+
+async function repayDebtViaBudget(e, debtId) {
+  e.preventDefault();
+  const d = state.debts.find(x => x.id === debtId);
+  if (!d) return;
+  const amt = round2(parseNum(document.getElementById('drBudgetAmt').value));
+  if (isNaN(amt) || amt <= 0) { toast('Montant invalide', true); return; }
+  const budgetId = document.getElementById('drBudgetId').value;
+  if (!budgetId) { toast('Choisis un budget', true); return; }
+
+  const today = toLocalISO(new Date());
+  const wsId = state.workspace.id;
+  const touched = { workspace: false, budgets: new Set(), pots: new Set(), debts: new Set() };
+
+  let tx;
+  if (d.kind === 'owed_to_me') {
+    tx = { workspace_id: wsId, type: 'income', amount: amt, budget_id: budgetId, debt_id: d.id, category_name: 'Remboursement', note: d.label, date: today };
+  } else if (d.kind === 'to_myself' && document.getElementById('drAlsoSavings')?.checked) {
+    const potId = document.getElementById('drSavingsPotId')?.value || null;
+    tx = { workspace_id: wsId, type: 'savings_in', amount: amt, budget_id: budgetId, savings_pot_id: potId, debt_id: d.id, category_name: 'Remboursement épargne', note: 'Remboursement : ' + d.label, date: today };
+  } else {
+    tx = { workspace_id: wsId, type: 'expense', amount: amt, budget_id: budgetId, debt_id: d.id, category_name: 'Remboursement dette', note: d.label, date: today };
+  }
+
+  await sbRun(sb.from('transactions').insert(tx));
+  applyTxDeltaInMemory(tx, 1, touched);
+  await flushTouched(touched);
+
+  closeModal();
+  await loadAllData();
+  toast('Remboursement enregistré');
 }
 
 function openSettledDebtsModal() {
@@ -2187,58 +2446,21 @@ function openSettledDebtsModal() {
   `);
 }
 
-async function repayDebt(e, debtId) {
-  e.preventDefault();
-  const d = state.debts.find(x => x.id === debtId);
-  const amt = round2(parseNum(document.getElementById('drAmount').value));
-  if (isNaN(amt) || amt <= 0) { toast('Montant invalide'); return; }
-  const budgetId = document.getElementById('drBudget').value;
-  const today = toLocalISO(new Date());
-  const wsId = state.workspace.id;
-  const touched = { budgets: new Set(), pots: new Set(), debts: new Set() };
-
-  if (budgetId) {
-    let tx;
-    if (d.kind === 'owed_to_me') {
-      tx = { workspace_id: wsId, type: 'income', amount: amt, budget_id: budgetId, debt_id: d.id, category_name: 'Remboursement', note: d.label, date: today };
-    } else if (d.kind === 'i_owe') {
-      tx = { workspace_id: wsId, type: 'expense', amount: amt, budget_id: budgetId, debt_id: d.id, category_name: 'Remboursement dette', note: d.label, date: today };
-    } else {
-      tx = { workspace_id: wsId, type: 'savings_in', amount: amt, budget_id: budgetId, savings_pot_id: d.savings_pot_id || null, debt_id: d.id, category_name: 'Remboursement épargne', note: 'Remboursement : ' + d.label, date: today };
-    }
-    await sb.from('transactions').insert(tx);
-    applyTxDeltaInMemory(tx, 1, touched);
-    await flushTouched(touched);
-  } else {
-    const newRem = Math.max(0, round2(Number(d.remaining_amount) - amt));
-    await sb.from('debts').update({ remaining_amount: newRem, is_settled: newRem <= 0.001 }).eq('id', d.id);
-    if (d.kind === 'to_myself' && d.savings_pot_id) {
-      const p = state.savingsPots.find(x => x.id === d.savings_pot_id);
-      if (p) await sb.from('savings_pots').update({ balance: round2(Number(p.balance) + amt) }).eq('id', p.id);
-    }
-  }
-
-  closeModal();
-  await loadAllData();
-  toast('Remboursement enregistré');
-}
-
 async function deleteDebt(id) {
-  if (!confirm('Supprimer cette dette ?')) return;
-  await sb.from('debts').delete().eq('id', id);
+  await sbRun(sb.from('debts').delete().eq('id', id));
   closeModal();
   await loadAllData();
+  toast('Dette supprimée');
 }
 
 /* =====================================================================
-   PAIEMENTS PLANIFIÉS : CRÉATION, MODIFICATION, DESCRIPTION, DETTES
+   PAIEMENTS PLANIFIÉS
    ===================================================================== */
 function openScheduledModal() {
   const cycle = getCycleRange(state.workspace.payday, 0);
   const dueNow = state.scheduled.filter(p => p.next_due_date <= cycle.endISO);
   const later = state.scheduled.filter(p => p.next_due_date > cycle.endISO);
   const autoDueCount = dueNow.filter(p => !p.is_manual).length;
-  const reservedSum = dueNow.filter(p => p.is_manual && p.type !== 'income').reduce((s, p) => s + Number(p.amount), 0);
 
   const monthlyFixedSum = state.scheduled
     .filter(p => p.type !== 'income' && (p.frequency === 'monthly' || p.frequency === 'limited'))
@@ -2295,14 +2517,12 @@ function openScheduledModal() {
       </div>
     </div>
 
-    ${reservedSum > 0 ? `<div class="card-soft rounded-xl px-3 py-2 text-xs mb-3 flex justify-between"><span class="muted">Réservé (manuels en attente)</span><strong>${fmtMoney(reservedSum)}</strong></div>` : ''}
-
     ${autoDueCount > 0 ? `
       <button onclick="validateAllAutoScheduled(true)" class="w-full py-2.5 rounded-xl text-xs font-semibold accent-bg mb-3">
         ✓ Tout valider pour ce cycle (${autoDueCount} prélèvement${autoDueCount>1?'s':''} auto)
       </button>` : ''}
 
-    <div class="text-xs font-bold uppercase tracking-wider muted mb-1">À passer sur ce cycle <span class="font-normal">(clic = modifier)</span></div>
+    <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Paiements à valider <span class="font-normal">(clic = modifier)</span></div>
     <div class="mb-4">${dueNow.map(p => renderItem(p, true)).join('') || '<div class="text-xs muted py-3 text-center">Tout est à jour pour ce cycle ✨</div>'}</div>
 
     ${later.length > 0 ? `
@@ -2351,9 +2571,9 @@ function openScheduledForm(schedId = null, presetBudgetId = null, presetType = n
         <div>
           <label class="text-xs muted">Type</label>
           <select id="sfType" class="input-field mt-1 text-sm">
-            <option value="expense"   ${type==='expense'?'selected':''}>Dépense</option>
-            <option value="income"    ${type==='income'?'selected':''}>Revenu (Salaire...)</option>
-            <option value="self_debt" ${type==='self_debt'?'selected':''}>Remboursement épargne</option>
+            <option value="expense"   ${type==='expense'?'selected':''}>Dépense (débite budget)</option>
+            <option value="income"    ${type==='income'?'selected':''}>Revenu (crédite budget)</option>
+            <option value="self_debt" ${type==='self_debt'?'selected':''}>Vers épargne (+épargne)</option>
           </select>
         </div>
         <div>
@@ -2363,7 +2583,7 @@ function openScheduledForm(schedId = null, presetBudgetId = null, presetType = n
       </div>
 
       <div>
-        <label class="text-xs muted">Lier à une dette (optionnel — diminue la jauge automatiquement)</label>
+        <label class="text-xs muted">Lier à une dette (optionnel — diminue la jauge)</label>
         <select id="sfDebt" class="input-field mt-1 text-sm">${debtOpts}</select>
       </div>
 
@@ -2411,7 +2631,7 @@ function openScheduledForm(schedId = null, presetBudgetId = null, presetType = n
       </label>
 
       <div class="flex gap-2 pt-2">
-        ${p ? `<button type="button" onclick="deleteScheduled('${p.id}')" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft">Supprimer</button>` : ''}
+        ${p ? `<button type="button" onclick="armDelete(this, () => deleteScheduled('${p.id}'))" class="px-4 py-3 rounded-xl text-xs font-semibold text-red-600 card-soft transition">Supprimer</button>` : ''}
         <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">Enregistrer</button>
       </div>
     </form>
@@ -2424,7 +2644,7 @@ async function saveScheduled(e, schedId) {
   const freq = document.getElementById('sfFreq').value;
   const type = document.getElementById('sfType').value;
   const amount = round2(parseNum(document.getElementById('sfAmount').value));
-  if (isNaN(amount) || amount === 0) { toast('Montant invalide'); return; }
+  if (isNaN(amount) || amount === 0) { toast('Montant invalide', true); return; }
 
   const payload = {
     workspace_id: state.workspace.id,
@@ -2443,8 +2663,8 @@ async function saveScheduled(e, schedId) {
     debt_id: document.getElementById('sfDebt').value || null
   };
 
-  if (schedId) await sb.from('scheduled_payments').update(payload).eq('id', schedId);
-  else await sb.from('scheduled_payments').insert(payload);
+  if (schedId) await sbRun(sb.from('scheduled_payments').update(payload).eq('id', schedId));
+  else await sbRun(sb.from('scheduled_payments').insert(payload));
 
   await loadAllData();
   openScheduledModal();
@@ -2457,7 +2677,7 @@ async function executeSingleScheduled(p) {
   const today = toLocalISO(new Date());
   const b = state.budgets.find(x => x.id === p.budget_id) || state.budgets[0];
   const noteText = p.description ? `${p.title} — ${p.description}` : p.title;
-  const touched = { budgets: new Set(), pots: new Set(), debts: new Set() };
+  const touched = { workspace: false, budgets: new Set(), pots: new Set(), debts: new Set() };
 
   if (b) {
     let tx = null;
@@ -2470,7 +2690,7 @@ async function executeSingleScheduled(p) {
       tx = { workspace_id: wsId, type: 'savings_in', amount: amt, budget_id: b.id, savings_pot_id: debt ? debt.savings_pot_id : null, debt_id: p.debt_id || null, category_name: 'Remboursement épargne', note: noteText, date: today };
     }
     if (tx) {
-      await sb.from('transactions').insert(tx);
+      await sbRun(sb.from('transactions').insert(tx));
       applyTxDeltaInMemory(tx, 1, touched);
       await flushTouched(touched);
     }
@@ -2496,11 +2716,11 @@ async function executeSingleScheduled(p) {
     if (debt && debt.remaining_amount <= 0.001) isActive = false;
   }
 
-  await sb.from('scheduled_payments').update({
+  await sbRun(sb.from('scheduled_payments').update({
     completed_occurrences: completed,
     next_due_date: toLocalISO(nextDate),
     is_active: isActive
-  }).eq('id', p.id);
+  }).eq('id', p.id));
 }
 
 async function validateScheduled(id, reopenModal = true) {
@@ -2523,10 +2743,10 @@ async function validateAllAutoScheduled(reopenModal = true) {
 }
 
 async function deleteScheduled(id) {
-  if (!confirm('Supprimer ce paiement planifié ?')) return;
-  await sb.from('scheduled_payments').delete().eq('id', id);
+  await sbRun(sb.from('scheduled_payments').delete().eq('id', id));
   await loadAllData();
   openScheduledModal();
+  toast('Paiement planifié supprimé');
 }
 
 /* =====================================================================
@@ -2819,12 +3039,12 @@ function addForecastExtra() {
 async function saveForecastOverride(e, monthKey) {
   e.preventDefault();
   const salary = parseNum(document.getElementById('feSalary').value);
-  await sb.from('forecast_overrides').upsert({
+  await sbRun(sb.from('forecast_overrides').upsert({
     workspace_id: state.workspace.id,
     month_key: monthKey,
     expected_salary: isNaN(salary) ? 0 : round2(salary),
     extra_items: window._tmpExtras
-  }, { onConflict: 'workspace_id,month_key' });
+  }, { onConflict: 'workspace_id,month_key' }));
   closeModal();
   await loadAllData();
   renderForecast();
@@ -2893,7 +3113,7 @@ async function saveSettings(e) {
     theme: document.getElementById('stTheme').value,
     accent_color: document.getElementById('stAccent').value
   };
-  await sb.from('workspaces').update(payload).eq('id', state.workspace.id);
+  await sbRun(sb.from('workspaces').update(payload).eq('id', state.workspace.id));
   Object.assign(state.workspace, payload);
   applyTheme();
   closeModal();

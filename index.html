@@ -59,13 +59,14 @@
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-    .budget-card { user-select: none; -webkit-user-select: none; }
-    .budget-dragging {
-      transform: scale(1.05);
+    .drag-item { user-select: none; -webkit-user-select: none; }
+    .item-dragging {
+      transform: scale(1.03);
       opacity: 0.85;
-      box-shadow: 0 12px 28px rgba(0,0,0,0.28);
-      outline: 2px dashed #FAF7F2;
-      outline-offset: -4px;
+      box-shadow: 0 10px 24px rgba(0,0,0,0.22);
+      outline: 2px dashed var(--accent);
+      outline-offset: -3px;
+      border-radius: 0.9rem;
       z-index: 20;
     }
   </style>
@@ -220,11 +221,18 @@ const state = {
   forecastMonths: 6,
   authMode: 'login',
   charts: [],
-  justDragged: false
+  justDragged: false,
+  reorderDebts: false
 };
 
+// Dispatcher global unique pour le glisser-déposer (budgets + dettes)
+window._activeDragMove = null;
+window._activeDragEnd = null;
+window.addEventListener('mousemove', (e) => { if (window._activeDragMove) window._activeDragMove(e); });
+window.addEventListener('mouseup', () => { if (window._activeDragEnd) window._activeDragEnd(); });
+
 /* =====================================================================
-   UTILITAIRES NOMBRES (NÉGATIFS + VIRGULE), DATES, CYCLES
+   UTILITAIRES NOMBRES (NÉGATIFS + VIRGULE), DATES, CYCLES, DEADLINE
    ===================================================================== */
 function esc(str) {
   return String(str ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -288,6 +296,23 @@ function keyOfDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+function calcDebtDeadlineInfo(remaining, deadlineISO) {
+  const rem = Number(remaining || 0);
+  if (!deadlineISO || rem <= 0) return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dl = parseISO(deadlineISO);
+  if (isNaN(dl.getTime())) return null;
+  const daysLeft = Math.round((dl - today) / 86400000);
+  const formattedDate = dl.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (daysLeft <= 0) {
+    return { overdue: true, daysLeft, monthsLeft: 0, monthlyAmount: round2(rem), formattedDate };
+  }
+  const monthsLeft = Math.max(1, Math.round(daysLeft / 30.4375));
+  const monthlyAmount = Math.ceil((rem / monthsLeft) * 100) / 100;
+  return { overdue: false, daysLeft, monthsLeft, monthlyAmount, formattedDate };
+}
+
 function buildCycleByBase(year, month, payday, overrides) {
   const baseStart = clampedDate(year, month, payday);
   const curKey = keyOfDate(baseStart);
@@ -312,7 +337,6 @@ function getCycleRange(payday = 28, offsetMonths = 0) {
   let baseMonth = today.getMonth();
   if (today < clampedDate(baseYear, baseMonth, payday)) baseMonth -= 1;
 
-  // Vérifier si un ajustement de date de fin décale le cycle courant
   let curBaseMonth = baseMonth;
   for (const delta of [-1, 0, 1]) {
     const cand = buildCycleByBase(baseYear, baseMonth + delta, payday, overrides);
@@ -343,7 +367,6 @@ function getCycleRange(payday = 28, offsetMonths = 0) {
   };
 }
 
-/* Moteur précis des occurrences de paiements planifiés dans un cycle donné */
 function getScheduledOccurrencesInCycle(p, cycleStart, cycleEnd, includeOverdue = false) {
   const results = [];
   const due = parseISO(p.next_due_date);
@@ -382,7 +405,6 @@ function getScheduledOccurrencesInCycle(p, cycleStart, cycleEnd, includeOverdue 
     return results;
   }
 
-  // Mensuel : parcourt chaque mois civil qui chevauche le cycle
   if (includeOverdue && due < cycleStart) {
     results.push({ date: due, indexLabel: 'Mensuel' });
   }
@@ -571,7 +593,7 @@ async function loadAllData() {
     sb.from('budgets').select('*').eq('workspace_id', wsId).order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
     sb.from('categories').select('*').eq('workspace_id', wsId).order('name', { ascending: true }),
     sb.from('savings_pots').select('*').eq('workspace_id', wsId).order('created_at', { ascending: true }),
-    sb.from('debts').select('*').eq('workspace_id', wsId).order('is_settled', { ascending: true }).order('created_at', { ascending: false }),
+    sb.from('debts').select('*').eq('workspace_id', wsId).order('is_settled', { ascending: true }).order('sort_order', { ascending: true }).order('created_at', { ascending: false }),
     sb.from('transactions').select('*').eq('workspace_id', wsId).order('date', { ascending: false }).order('created_at', { ascending: false }).limit(1000),
     sb.from('scheduled_payments').select('*').eq('workspace_id', wsId).eq('is_active', true).order('next_due_date', { ascending: true }),
     sb.from('forecast_overrides').select('*').eq('workspace_id', wsId)
@@ -711,7 +733,126 @@ function renderHome() {
     return '';
   }).join('');
 
-  attachBudgetDragAndDrop();
+  attachLongPressReorder({
+    containerId: 'budgetsGrid',
+    attr: 'data-budget-id',
+    onSwap: (fromId, toId) => {
+      const fromIdx = state.budgets.findIndex(b => b.id === fromId);
+      const toIdx = state.budgets.findIndex(b => b.id === toId);
+      if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return false;
+      const [moved] = state.budgets.splice(fromIdx, 1);
+      state.budgets.splice(toIdx, 0, moved);
+      return fromIdx < toIdx ? 'after' : 'before';
+    },
+    onSave: async () => {
+      await Promise.all(state.budgets.map((b, i) => {
+        b.sort_order = i;
+        return sb.from('budgets').update({ sort_order: i }).eq('id', b.id);
+      }));
+      toast('Ordre des budgets enregistré');
+    }
+  });
+
+  attachLongPressReorder({
+    containerId: 'debtsList',
+    attr: 'data-debt-id',
+    onSwap: (fromId, toId) => {
+      const active = state.debts.filter(d => !d.is_settled);
+      const settled = state.debts.filter(d => d.is_settled);
+      const fromIdx = active.findIndex(d => d.id === fromId);
+      const toIdx = active.findIndex(d => d.id === toId);
+      if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return false;
+      const [moved] = active.splice(fromIdx, 1);
+      active.splice(toIdx, 0, moved);
+      state.debts = [...active, ...settled];
+      return fromIdx < toIdx ? 'after' : 'before';
+    },
+    onSave: async () => {
+      const active = state.debts.filter(d => !d.is_settled);
+      await Promise.all(active.map((d, i) => {
+        d.sort_order = i;
+        return sb.from('debts').update({ sort_order: i }).eq('id', d.id);
+      }));
+      toast('Ordre des dettes enregistré');
+    }
+  });
+}
+
+/* Moteur générique de glisser-déposer par appui long (mobile & PC) */
+function attachLongPressReorder({ containerId, attr, onSwap, onSave }) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  let timer = null;
+  let active = false;
+  let draggedId = null;
+  let draggedEl = null;
+  let startX = 0, startY = 0;
+
+  const beginDrag = (el) => {
+    active = true;
+    state.justDragged = true;
+    draggedEl = el;
+    draggedEl.classList.add('item-dragging');
+    if (navigator.vibrate) navigator.vibrate(28);
+  };
+
+  const endDrag = async () => {
+    clearTimeout(timer);
+    window._activeDragMove = null;
+    window._activeDragEnd = null;
+    if (!active) { draggedId = null; return; }
+    active = false;
+    if (draggedEl) draggedEl.classList.remove('item-dragging');
+    draggedEl = null;
+    draggedId = null;
+    setTimeout(() => { state.justDragged = false; }, 220);
+    await onSave();
+  };
+
+  const handleMove = (e, x, y) => {
+    if (!draggedId) return;
+    if (!active) {
+      if (Math.hypot(x - startX, y - startY) > 10) {
+        clearTimeout(timer);
+        draggedId = null;
+      }
+      return;
+    }
+    e.preventDefault();
+    const hit = document.elementFromPoint(x, y)?.closest(`[${attr}]`);
+    if (hit && hit.getAttribute(attr) !== draggedId && container.contains(hit)) {
+      const dir = onSwap(draggedId, hit.getAttribute(attr));
+      if (dir === 'after') hit.after(draggedEl);
+      else if (dir === 'before') hit.before(draggedEl);
+    }
+  };
+
+  const onStart = (el, x, y) => {
+    draggedId = el.getAttribute(attr);
+    startX = x; startY = y;
+    clearTimeout(timer);
+    timer = setTimeout(() => beginDrag(el), 360);
+    window._activeDragMove = (ev) => handleMove(ev, ev.clientX, ev.clientY);
+    window._activeDragEnd = endDrag;
+  };
+
+  container.querySelectorAll(`[${attr}]`).forEach(el => {
+    el.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1 || e.target.closest('button[data-nodrag]')) return;
+      onStart(el, e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.target.closest('button[data-nodrag]')) return;
+      onStart(el, e.clientX, e.clientY);
+    });
+  });
+
+  container.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 1) handleMove(e, e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: false });
+  container.addEventListener('touchend', endDrag);
+  container.addEventListener('touchcancel', endDrag);
 }
 
 function renderBudgetsWidget(arrows) {
@@ -719,7 +860,7 @@ function renderBudgetsWidget(arrows) {
     const bg = colorHex(b.color_key);
     const bal = Number(b.balance);
     return `
-      <button data-budget-id="${b.id}" onclick="if(!state.justDragged) openBudgetDetail('${b.id}')" class="budget-card rounded-2xl p-3.5 text-left shadow-sm transition flex flex-col justify-between min-h-[86px]" style="background:${bg}; color:#FAF7F2;">
+      <button data-budget-id="${b.id}" onclick="if(!state.justDragged) openBudgetDetail('${b.id}')" class="drag-item rounded-2xl p-3.5 text-left shadow-sm transition flex flex-col justify-between min-h-[86px]" style="background:${bg}; color:#FAF7F2;">
         <div class="flex items-center justify-between gap-1">
           <span class="text-xs font-semibold uppercase tracking-wide opacity-90 truncate">${esc(b.icon)} ${esc(b.name)}</span>
           ${b.is_default_income ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-black/20">Paie</span>' : ''}
@@ -745,101 +886,6 @@ function renderBudgetsWidget(arrows) {
         </button>
       </div>
     </section>`;
-}
-
-/* Glisser-déposer par appui long sur les carrés de budgets (mobile & PC) */
-function attachBudgetDragAndDrop() {
-  const grid = document.getElementById('budgetsGrid');
-  if (!grid) return;
-
-  let timer = null;
-  let active = false;
-  let draggedId = null;
-  let draggedEl = null;
-  let startX = 0, startY = 0;
-
-  const swapDomAndState = (targetId) => {
-    const fromIdx = state.budgets.findIndex(b => b.id === draggedId);
-    const toIdx = state.budgets.findIndex(b => b.id === targetId);
-    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
-
-    const [moved] = state.budgets.splice(fromIdx, 1);
-    state.budgets.splice(toIdx, 0, moved);
-
-    const targetEl = grid.querySelector(`[data-budget-id="${targetId}"]`);
-    if (draggedEl && targetEl) {
-      if (fromIdx < toIdx) targetEl.after(draggedEl);
-      else targetEl.before(draggedEl);
-    }
-  };
-
-  const beginDrag = (el) => {
-    active = true;
-    state.justDragged = true;
-    draggedEl = el;
-    draggedEl.classList.add('budget-dragging');
-    if (navigator.vibrate) navigator.vibrate(28);
-  };
-
-  const endDrag = async () => {
-    clearTimeout(timer);
-    if (!active) return;
-    active = false;
-    if (draggedEl) draggedEl.classList.remove('budget-dragging');
-    draggedEl = null;
-    draggedId = null;
-    setTimeout(() => { state.justDragged = false; }, 220);
-
-    // Sauvegarde du nouvel ordre dans Supabase
-    await Promise.all(state.budgets.map((b, i) => {
-      b.sort_order = i;
-      return sb.from('budgets').update({ sort_order: i }).eq('id', b.id);
-    }));
-    toast('Ordre des budgets enregistré');
-  };
-
-  const onStart = (el, x, y) => {
-    draggedId = el.dataset.budgetId;
-    startX = x; startY = y;
-    clearTimeout(timer);
-    timer = setTimeout(() => beginDrag(el), 360);
-  };
-
-  const onMove = (e, x, y) => {
-    if (!draggedId) return;
-    if (!active) {
-      if (Math.hypot(x - startX, y - startY) > 10) {
-        clearTimeout(timer);
-        draggedId = null;
-      }
-      return;
-    }
-    e.preventDefault();
-    const hit = document.elementFromPoint(x, y)?.closest('[data-budget-id]');
-    if (hit && hit.dataset.budgetId !== draggedId) {
-      swapDomAndState(hit.dataset.budgetId);
-    }
-  };
-
-  grid.querySelectorAll('[data-budget-id]').forEach(el => {
-    el.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1) return;
-      onStart(el, e.touches[0].clientX, e.touches[0].clientY);
-    }, { passive: true });
-    el.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
-      onStart(el, e.clientX, e.clientY);
-    });
-  });
-
-  grid.addEventListener('touchmove', (e) => {
-    if (e.touches.length === 1) onMove(e, e.touches[0].clientX, e.touches[0].clientY);
-  }, { passive: false });
-  grid.addEventListener('touchend', endDrag);
-  grid.addEventListener('touchcancel', endDrag);
-
-  window.onmousemove = (e) => { if (draggedId) onMove(e, e.clientX, e.clientY); };
-  window.onmouseup = () => { if (draggedId || active) endDrag(); };
 }
 
 function renderScheduledWidget(arrows) {
@@ -952,28 +998,59 @@ function renderSavingsWidget(arrows) {
     </section>`;
 }
 
+async function moveDebtOrder(debtId, dir) {
+  const active = state.debts.filter(d => !d.is_settled);
+  const settled = state.debts.filter(d => d.is_settled);
+  const idx = active.findIndex(d => d.id === debtId);
+  const target = idx + dir;
+  if (idx < 0 || target < 0 || target >= active.length) return;
+  [active[idx], active[target]] = [active[target], active[idx]];
+  state.debts = [...active, ...settled];
+  renderHome();
+  await Promise.all(active.map((d, i) => {
+    d.sort_order = i;
+    return sb.from('debts').update({ sort_order: i }).eq('id', d.id);
+  }));
+}
+
 function renderDebtsWidget(arrows) {
   const active = state.debts.filter(d => !d.is_settled);
   const icons = { owed_to_me: '↙', i_owe: '↗', to_myself: '🔁' };
   const labels = { owed_to_me: 'On me doit', i_owe: 'Je dois', to_myself: 'Envers moi-même' };
 
-  const rows = active.map(d => {
+  const rows = active.map((d, idx) => {
     const init = Number(d.initial_amount || 0);
     const rem = Number(d.remaining_amount || 0);
     const paid = Math.max(0, round2(init - rem));
     const pct = init > 0 ? Math.min(100, Math.max(0, Math.round((paid / init) * 100))) : 0;
+    const dlInfo = calcDebtDeadlineInfo(rem, d.deadline);
+
+    const dlLine = dlInfo
+      ? (dlInfo.overdue
+          ? `<div class="text-[11px] font-medium text-red-500">⚠️ Échéance dépassée (${dlInfo.formattedDate})</div>`
+          : `<div class="text-[11px] muted">⏳ Avant le ${dlInfo.formattedDate} • <strong class="accent-text">≈ ${fmtMoney(dlInfo.monthlyAmount)}/mois</strong> (${dlInfo.monthsLeft} mois)</div>`)
+      : '';
+
     return `
-      <div onclick="openDebtActionModal('${d.id}')" class="py-2.5 border-b last:border-0 cursor-pointer space-y-1.5" style="border-color: var(--border);">
-        <div class="flex items-center justify-between">
-          <div class="min-w-0 pr-2">
+      <div data-debt-id="${d.id}" onclick="if(!state.justDragged) openDebtActionModal('${d.id}')" class="drag-item py-2.5 border-b last:border-0 cursor-pointer space-y-1.5 transition" style="border-color: var(--border);">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0 flex-1">
             <div class="text-sm font-medium truncate">${icons[d.kind]} ${esc(d.label)}</div>
-            <div class="text-[11px] muted">${labels[d.kind]}${d.note ? ' • ' + esc(d.note) : ''}</div>
+            <div class="text-[11px] muted truncate">${labels[d.kind]}${d.note ? ' • ' + esc(d.note) : ''}</div>
           </div>
-          <div class="text-right shrink-0">
-            <div class="text-sm font-bold ${d.kind === 'owed_to_me' ? 'text-emerald-700' : ''}">${d.kind === 'owed_to_me' ? '+' : '-'}${fmtMoney(rem)}</div>
-            <div class="text-[10px] muted">${pct}% remboursé</div>
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="text-right">
+              <div class="text-sm font-bold ${d.kind === 'owed_to_me' ? 'text-emerald-700' : ''}">${d.kind === 'owed_to_me' ? '+' : '-'}${fmtMoney(rem)}</div>
+              <div class="text-[10px] muted">${pct}% remboursé</div>
+            </div>
+            ${state.reorderDebts ? `
+              <div class="flex flex-col gap-1">
+                <button data-nodrag="1" onclick="event.stopPropagation(); moveDebtOrder('${d.id}', -1)" class="w-6 h-6 rounded card-soft text-[11px] ${idx===0?'opacity-30':''}">↑</button>
+                <button data-nodrag="1" onclick="event.stopPropagation(); moveDebtOrder('${d.id}', 1)" class="w-6 h-6 rounded card-soft text-[11px] ${idx===active.length-1?'opacity-30':''}">↓</button>
+              </div>` : ''}
           </div>
         </div>
+        ${dlLine}
         <div class="h-1.5 rounded-full card-soft overflow-hidden">
           <div class="h-full rounded-full transition-all" style="width:${pct}%; background:${d.kind === 'owed_to_me' ? '#4F6D61' : 'var(--accent)'};"></div>
         </div>
@@ -985,14 +1062,20 @@ function renderDebtsWidget(arrows) {
   return `
     <section>
       <div class="flex items-center justify-between mb-2">
-        <h2 class="text-xs font-bold uppercase tracking-wider muted">Mes Dettes <span class="font-normal">(hors solde)</span></h2>
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wider muted">Mes Dettes <span class="font-normal">(hors solde)</span></h2>
+          ${active.length > 1 ? '<div class="text-[10px] muted opacity-75">Appui long + glisser ou ↕ pour réorganiser</div>' : ''}
+        </div>
         <div class="flex items-center gap-1.5">
+          ${active.length > 1 ? `<button onclick="state.reorderDebts=!state.reorderDebts; renderHome()" class="w-7 h-7 rounded-lg text-xs font-bold ${state.reorderDebts?'accent-bg':'card-soft muted'}" title="Réorganiser les dettes">↕</button>` : ''}
           <button onclick="openDebtForm()" class="text-xs font-semibold px-2.5 py-1 rounded-lg card-soft accent-text">+ Ajouter</button>
           ${arrows}
         </div>
       </div>
       <div class="card rounded-2xl px-4 py-1.5">
-        ${rows || '<div class="py-3 text-xs muted text-center">Aucune dette en cours 🍂</div>'}
+        <div id="debtsList">
+          ${rows || '<div class="py-3 text-xs muted text-center">Aucune dette en cours 🍂</div>'}
+        </div>
         ${settledCount > 0 ? `<button onclick="openSettledDebtsModal()" class="w-full py-2 text-[11px] muted text-center border-t" style="border-color: var(--border);">Voir les ${settledCount} dette(s) soldée(s)</button>` : ''}
       </div>
     </section>`;
@@ -1220,7 +1303,6 @@ async function submitQuickAdd(e) {
     const [tKind, tId] = toVal.split(':');
 
     if (fKind === 'b' && tKind === 'd') {
-      // Transfert depuis un budget pour rembourser une dette !
       const d = state.debts.find(x => x.id === tId);
       const tx = d.kind === 'to_myself'
         ? { workspace_id: wsId, type: 'savings_in', amount, budget_id: fId, savings_pot_id: d.savings_pot_id || null, debt_id: d.id, category_name: 'Remboursement épargne', note: note || d.label, date }
@@ -1230,7 +1312,6 @@ async function submitQuickAdd(e) {
       await flushTouched(touched);
       toast('Remboursement de dette effectué');
     } else if (fKind === 'd' && tKind === 'b') {
-      // On me rembourse une dette directement vers un budget !
       const d = state.debts.find(x => x.id === fId);
       const tx = { workspace_id: wsId, type: 'income', amount, budget_id: tId, debt_id: d.id, category_name: 'Remboursement', note: note || d.label, date };
       await sb.from('transactions').insert(tx);
@@ -1453,7 +1534,7 @@ function openHistoryModal(filter = 'all') {
 }
 
 /* =====================================================================
-   DÉTAIL & GESTION D'UN BUDGET (+ DÉPENSE, + REVENU, TRANSFERT, PLANIFIÉ)
+   DÉTAIL & GESTION D'UN BUDGET
    ===================================================================== */
 function openBudgetDetail(budgetId) {
   const b = state.budgets.find(x => x.id === budgetId);
@@ -1899,8 +1980,28 @@ async function deleteSavingsPot(id) {
 }
 
 /* =====================================================================
-   DETTES : CRÉER / MODIFIER, JAUGE %, PETITS REMBOURSEMENTS, RÉCURRENCE
+   DETTES : DEADLINE + SUGGESTION MENSUELLE, JAUGE %, PETITS REMBOURSEMENTS
    ===================================================================== */
+function updateDebtDeadlinePreview() {
+  const el = document.getElementById('dfDeadlinePreview');
+  if (!el) return;
+  const dl = document.getElementById('dfDeadline')?.value || '';
+  const remRaw = document.getElementById('dfRemaining')?.value.trim() || '';
+  const initRaw = document.getElementById('dfInitial')?.value.trim() || '';
+  const rem = parseNum(remRaw !== '' ? remRaw : initRaw);
+  const info = calcDebtDeadlineInfo(rem, dl);
+  if (!info) {
+    el.classList.add('hidden');
+    return;
+  }
+  el.classList.remove('hidden');
+  if (info.overdue) {
+    el.innerHTML = `⚠️ Cette date est déjà passée — il reste <strong>${fmtMoney(rem)}</strong> à solder.`;
+  } else {
+    el.innerHTML = `💡 Pour solder avant le <strong>${info.formattedDate}</strong> (${info.monthsLeft} mois), prévois environ <strong class="accent-text">${fmtMoney(info.monthlyAmount)} / mois</strong>.`;
+  }
+}
+
 function openDebtForm(debtId = null) {
   const d = debtId ? state.debts.find(x => x.id === debtId) : null;
   const kind = d ? d.kind : 'owed_to_me';
@@ -1928,12 +2029,20 @@ function openDebtForm(debtId = null) {
       <div class="grid grid-cols-2 gap-2">
         <div>
           <label class="text-xs muted">Montant total (€)</label>
-          <input id="dfInitial" type="text" inputmode="decimal" required value="${d ? d.initial_amount : ''}" class="input-field mt-1" />
+          <input id="dfInitial" oninput="updateDebtDeadlinePreview()" type="text" inputmode="decimal" required value="${d ? d.initial_amount : ''}" class="input-field mt-1" />
         </div>
         <div>
           <label class="text-xs muted">Reste à rembourser (€)</label>
-          <input id="dfRemaining" type="text" inputmode="decimal" value="${d ? d.remaining_amount : ''}" placeholder="= total si vide" class="input-field mt-1" />
+          <input id="dfRemaining" oninput="updateDebtDeadlinePreview()" type="text" inputmode="decimal" value="${d ? d.remaining_amount : ''}" placeholder="= total si vide" class="input-field mt-1" />
         </div>
+      </div>
+      <div>
+        <div class="flex items-center justify-between">
+          <label class="text-xs muted">Date limite / Deadline (optionnel)</label>
+          <button type="button" onclick="document.getElementById('dfDeadline').value=''; updateDebtDeadlinePreview();" class="text-[11px] muted underline">Effacer</button>
+        </div>
+        <input id="dfDeadline" onchange="updateDebtDeadlinePreview()" type="date" value="${d && d.deadline ? d.deadline : ''}" class="input-field mt-1 text-sm" />
+        <div id="dfDeadlinePreview" class="hidden mt-2 px-3 py-2 rounded-xl card-soft text-xs"></div>
       </div>
       <div id="dfPotWrap" class="${kind==='to_myself'?'':'hidden'}">
         <label class="text-xs muted">Cagnotte d'épargne à rembourser</label>
@@ -1946,6 +2055,7 @@ function openDebtForm(debtId = null) {
       <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">${d ? 'Enregistrer' : 'Ajouter la dette'}</button>
     </form>
   `);
+  updateDebtDeadlinePreview();
 }
 
 async function saveDebt(e, debtId) {
@@ -1963,11 +2073,16 @@ async function saveDebt(e, debtId) {
     initial_amount: init,
     remaining_amount: rem,
     is_settled: rem <= 0.001,
+    deadline: document.getElementById('dfDeadline').value || null,
     savings_pot_id: kind === 'to_myself' ? (document.getElementById('dfPot').value || null) : null,
     note: document.getElementById('dfNote').value.trim() || null
   };
-  if (debtId) await sb.from('debts').update(payload).eq('id', debtId);
-  else await sb.from('debts').insert(payload);
+  if (debtId) {
+    await sb.from('debts').update(payload).eq('id', debtId);
+  } else {
+    payload.sort_order = state.debts.filter(x => !x.is_settled).length;
+    await sb.from('debts').insert(payload);
+  }
 
   closeModal();
   await loadAllData();
@@ -1981,6 +2096,7 @@ function openDebtActionModal(debtId) {
   const rem = Number(d.remaining_amount || 0);
   const paid = Math.max(0, round2(init - rem));
   const pct = init > 0 ? Math.min(100, Math.max(0, Math.round((paid / init) * 100))) : 0;
+  const dlInfo = calcDebtDeadlineInfo(rem, d.deadline);
 
   const defaultBudget = state.budgets.find(b => b.is_default_income) || state.budgets[0];
   const budgetOpts = `<option value="">Ne pas toucher mes budgets</option>` +
@@ -1991,7 +2107,10 @@ function openDebtActionModal(debtId) {
     `<button type="button" onclick="document.getElementById('drAmount').value='${v}'" class="px-2.5 py-1 rounded-lg text-xs card-soft">+${v} €</button>`
   ).join('');
 
+  const defaultRepayVal = dlInfo && !dlInfo.overdue ? Math.min(dlInfo.monthlyAmount, rem) : Math.min(50, rem);
   const schedType = d.kind === 'to_myself' ? 'self_debt' : (d.kind === 'owed_to_me' ? 'income' : 'expense');
+  const presetAmtArg = dlInfo && !dlInfo.overdue ? dlInfo.monthlyAmount : 'null';
+  const presetMonthsArg = dlInfo && !dlInfo.overdue ? dlInfo.monthsLeft : 'null';
 
   openModal(`
     <div class="flex items-center justify-between mb-3">
@@ -2010,7 +2129,16 @@ function openDebtActionModal(debtId) {
       <div class="h-3 rounded-full bg-black/10 overflow-hidden">
         <div class="h-full rounded-full transition-all" style="width:${pct}%; background:${d.kind==='owed_to_me'?'#4F6D61':'var(--accent)'};"></div>
       </div>
-      <div class="text-xs muted">Reste : <strong>${fmtMoney(rem)}</strong></div>
+      <div class="flex justify-between items-center text-xs">
+        <span class="muted">Reste : <strong>${fmtMoney(rem)}</strong></span>
+        ${dlInfo ? `<span class="text-[11px] ${dlInfo.overdue ? 'text-red-500 font-semibold' : 'muted'}">Échéance : ${dlInfo.formattedDate}</span>` : ''}
+      </div>
+      ${dlInfo ? `
+        <div class="pt-2 mt-1 border-t text-xs" style="border-color: var(--border);">
+          ${dlInfo.overdue
+            ? `<span class="text-red-500 font-semibold">⚠️ Date limite dépassée — reste ${fmtMoney(rem)} à solder.</span>`
+            : `💡 Suggestion (${dlInfo.monthsLeft} mois restants) : <strong class="accent-text">${fmtMoney(dlInfo.monthlyAmount)} / mois</strong>`}
+        </div>` : ''}
     </div>
 
     ${rem > 0 ? `
@@ -2018,10 +2146,11 @@ function openDebtActionModal(debtId) {
         <div>
           <label class="text-xs muted font-medium">Ajouter un remboursement (€)</label>
           <div class="flex flex-wrap gap-1.5 mt-1.5 mb-2">
+            ${dlInfo && !dlInfo.overdue && dlInfo.monthlyAmount < rem ? `<button type="button" onclick="document.getElementById('drAmount').value='${dlInfo.monthlyAmount}'" class="px-2.5 py-1 rounded-lg text-xs font-semibold card" style="border-color:var(--accent); color:var(--accent);">💡 ${fmtMoney(dlInfo.monthlyAmount)}</button>` : ''}
             ${quickChips}
             <button type="button" onclick="document.getElementById('drAmount').value='${rem}'" class="px-2.5 py-1 rounded-lg text-xs accent-bg">Tout solder (${fmtMoney(rem)})</button>
           </div>
-          <input id="drAmount" type="text" inputmode="decimal" value="${Math.min(50, rem)}" required class="input-field text-lg font-bold text-center" />
+          <input id="drAmount" type="text" inputmode="decimal" value="${defaultRepayVal}" required class="input-field text-lg font-bold text-center" />
         </div>
         <div>
           <label class="text-xs muted">${labelImpact}</label>
@@ -2032,8 +2161,8 @@ function openDebtActionModal(debtId) {
         <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Valider ce remboursement</button>
       </form>
 
-      <button type="button" onclick="openScheduledForm(null, '${defaultBudget ? defaultBudget.id : ''}', '${schedType}', '${d.id}')" class="w-full mt-2.5 py-2.5 rounded-xl text-xs font-semibold card-soft">
-        📅 Programmer un remboursement mensuel récurrent
+      <button type="button" onclick="openScheduledForm(null, '${defaultBudget ? defaultBudget.id : ''}', '${schedType}', '${d.id}', ${presetAmtArg}, ${presetMonthsArg})" class="w-full mt-2.5 py-2.5 rounded-xl text-xs font-semibold card-soft">
+        📅 Programmer ce remboursement en récurrent${dlInfo && !dlInfo.overdue ? ` (${fmtMoney(dlInfo.monthlyAmount)} × ${dlInfo.monthsLeft})` : ''}
       </button>
     ` : '<p class="text-xs text-emerald-700 font-semibold text-center mb-3">Cette dette est entièrement soldée 🎉</p>'}
 
@@ -2113,7 +2242,6 @@ function openScheduledModal() {
   const autoDueCount = dueNow.filter(p => !p.is_manual).length;
   const reservedSum = dueNow.filter(p => p.is_manual && p.type !== 'income').reduce((s, p) => s + Number(p.amount), 0);
 
-  // Total mensuel des dépenses fixes actives (hors revenus)
   const monthlyFixedSum = state.scheduled
     .filter(p => p.type !== 'income' && (p.frequency === 'monthly' || p.frequency === 'limited'))
     .reduce((s, p) => s + Number(p.amount), 0);
@@ -2185,15 +2313,17 @@ function openScheduledModal() {
   `);
 }
 
-function openScheduledForm(schedId = null, presetBudgetId = null, presetType = null, presetDebtId = null) {
+function openScheduledForm(schedId = null, presetBudgetId = null, presetType = null, presetDebtId = null, presetAmount = null, presetMonths = null) {
   const p = schedId ? state.scheduled.find(x => x.id === schedId) : null;
   const type = p ? p.type : (presetType || 'expense');
-  const freq = p ? p.frequency : 'monthly';
+  const freq = p ? p.frequency : (presetMonths && presetMonths > 0 ? 'limited' : 'monthly');
   const selBudget = p ? p.budget_id : (presetBudgetId || (state.budgets.find(b => b.is_default_income)?.id || state.budgets[0]?.id || ''));
   const selDebt = p ? (p.debt_id || '') : (presetDebtId || '');
 
   const linkedDebtObj = selDebt ? state.debts.find(d => d.id === selDebt) : null;
   const defaultTitle = p ? p.title : (linkedDebtObj ? `Remboursement : ${linkedDebtObj.label}` : '');
+  const defaultAmount = p ? p.amount : (presetAmount !== null && presetAmount !== undefined ? presetAmount : '');
+  const defaultOcc = p ? (p.total_occurrences || 4) : (presetMonths && presetMonths > 0 ? presetMonths : 4);
 
   const budgetOpts = state.budgets.map(b =>
     `<option value="${b.id}" ${b.id===selBudget?'selected':''}>${esc(b.icon)} ${esc(b.name)}</option>`
@@ -2230,7 +2360,7 @@ function openScheduledForm(schedId = null, presetBudgetId = null, presetType = n
         </div>
         <div>
           <label class="text-xs muted">Montant (€)</label>
-          <div class="mt-1">${signedInputHtml('sfAmount', p ? p.amount : '', '0,00')}</div>
+          <div class="mt-1">${signedInputHtml('sfAmount', defaultAmount, '0,00')}</div>
         </div>
       </div>
 
@@ -2258,7 +2388,7 @@ function openScheduledForm(schedId = null, presetBudgetId = null, presetType = n
       <div id="sfOccWrap" class="${freq==='limited'?'':'hidden'} grid grid-cols-2 gap-2">
         <div>
           <label class="text-xs muted">Nombre total (ex : 4)</label>
-          <input id="sfOcc" type="number" min="1" value="${p?.total_occurrences || 4}" class="input-field mt-1" />
+          <input id="sfOcc" type="number" min="1" value="${defaultOcc}" class="input-field mt-1" />
         </div>
         <div>
           <label class="text-xs muted">Déjà passés</label>
@@ -2493,14 +2623,13 @@ function openGlobalStatsModal(mode = 'category', offset = 0) {
 }
 
 /* =====================================================================
-   PRÉVISIONNEL AMÉLIORÉ (CALCUL EXACT DES FIXES, DETTES, ANNUELS, ÉPARGNE)
+   PRÉVISIONNEL
    ===================================================================== */
 function renderForecast() {
   const container = document.getElementById('viewForecast');
   const goalEnabled = state.workspace.savings_goal_enabled !== false;
   const monthlySavingsTarget = goalEnabled ? Number(state.workspace.monthly_savings_goal || 0) : 0;
 
-  // Vérifie s'il existe déjà un revenu mensuel planifié appelé Salaire/Paye pour éviter le doublon
   const hasScheduledSalary = state.scheduled.some(p =>
     p.type === 'income' && p.frequency === 'monthly' && /salaire|paye|paie/i.test(p.title)
   );
@@ -2535,7 +2664,6 @@ function renderForecast() {
       occs.forEach(occ => {
         const amt = Number(p.amount);
         if (p.type === 'income') {
-          // Si l'utilisateur a surchargé le salaire de ce mois ET a un paiement planifié "Salaire", on privilégie sa surcharge
           if (ov && ov.expected_salary !== null && /salaire|paye|paie/i.test(p.title)) return;
           extraIncomes += amt;
           lines.push({ label: p.title, amount: amt, type: 'income', tag: occ.indexLabel });

@@ -292,6 +292,21 @@ function getSavingsBreakdown() {
   return { base, pots, total: round2(base + pots) };
 }
 
+function isScheduledTx(t) {
+  if (t.scheduled_payment_id || t.tag_badge === 'Planifié') return true;
+  if (!t.note) return false;
+  return state.scheduled.some(p =>
+    t.note === p.title || (p.description && t.note === `${p.title} — ${p.description}`)
+  );
+}
+
+function getTxDisplayTitle(t) {
+  if (isScheduledTx(t) && t.note) {
+    return t.note.split(' — ')[0];
+  }
+  return t.category_name || (t.type === 'transfer' ? 'Transfert' : (t.type === 'savings_in' ? 'Vers épargne' : 'Depuis épargne'));
+}
+
 function toggleSign(inputId) {
   const el = document.getElementById(inputId);
   if (!el) return;
@@ -933,6 +948,7 @@ function renderBudgetsWidget(arrows) {
 function renderScheduledWidget(arrows) {
   const cycle = getCycleRange(state.workspace.payday, 0);
   const dueNow = state.scheduled.filter(p => p.next_due_date <= cycle.endISO);
+  const validatedCycle = state.transactions.filter(t => t.date >= cycle.startISO && t.date <= cycle.endISO && isScheduledTx(t));
   const upcoming = dueNow.length > 0 ? dueNow.slice(0, 5) : state.scheduled.slice(0, 3);
   const autoDueCount = dueNow.filter(p => !p.is_manual).length;
   const remainingFixedOut = dueNow.filter(p => p.type !== 'income').reduce((s, p) => s + Number(p.amount), 0);
@@ -976,18 +992,18 @@ function renderScheduledWidget(arrows) {
           ${rows || '<div class="py-2 text-xs muted text-center">Aucun paiement planifié. <button onclick="openScheduledForm()" class="underline accent-text">En ajouter un</button></div>'}
         </div>
         ${dueNow.length > 5 ? `<button onclick="openScheduledModal()" class="w-full text-center text-xs muted pt-1">+ ${dueNow.length - 5} autre(s) sur ce cycle…</button>` : ''}
+        ${validatedCycle.length > 0 ? `
+          <button onclick="openScheduledModal()" class="w-full pt-2 border-t text-xs flex items-center justify-between muted hover:underline" style="border-color: var(--border);">
+            <span>✅ ${validatedCycle.length} paiement${validatedCycle.length>1?'s':''} validé${validatedCycle.length>1?'s':''} ce cycle</span>
+            <span class="accent-text font-semibold">Voir / modifier →</span>
+          </button>` : ''}
       </div>
     </section>`;
 }
 
 function renderSavingsWidget(arrows) {
   const year = new Date().getFullYear();
-  const yearStart = `${year}-01-01`;
   const cycle = getCycleRange(state.workspace.payday, 0);
-
-  const savedThisYear = state.transactions
-    .filter(t => t.date >= yearStart && (t.type === 'savings_in' || t.type === 'savings_out'))
-    .reduce((s, t) => s + (t.type === 'savings_in' ? Number(t.amount) : -Number(t.amount)), 0);
 
   const savedThisCycle = state.transactions
     .filter(t => t.date >= cycle.startISO && t.date <= cycle.endISO && (t.type === 'savings_in' || t.type === 'savings_out'))
@@ -996,8 +1012,8 @@ function renderSavingsWidget(arrows) {
   const goalEnabled = state.workspace.savings_goal_enabled !== false;
   const goal = Number(state.workspace.annual_savings_goal || 0);
   const monthlyGoal = Number(state.workspace.monthly_savings_goal || 0);
- const { total: totalSavings } = getSavingsBreakdown();
-const pct = goal > 0 ? Math.min(100, Math.max(0, Math.round((totalSavings / goal) * 100))) : 0;
+  const { total: totalSavings } = getSavingsBreakdown();
+  const pct = goal > 0 ? Math.min(100, Math.max(0, Math.round((totalSavings / goal) * 100))) : 0;
 
   const potsChips = state.savingsPots.map(p => `
     <div class="px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" style="background:${colorHex(p.color_key)}; color:#FAF7F2;">
@@ -1029,7 +1045,7 @@ const pct = goal > 0 ? Math.min(100, Math.max(0, Math.round((totalSavings / goal
               <div class="h-full rounded-full transition-all" style="width:${pct}%; background: var(--accent);"></div>
             </div>
             <div class="flex justify-between text-[11px] muted mt-1">
-              <span>${pct}% cette année</span>
+              <span>${pct}% atteint</span>
               <span>Ce cycle : ${fmtMoney(savedThisCycle)} / ${fmtMoney(monthlyGoal)}</span>
             </div>
           </div>` : ''}
@@ -1451,6 +1467,7 @@ function returnFromEdit() {
   else if (r.view === 'history') openHistoryModal(r.arg || 'all');
   else if (r.view === 'savings') openSavingsDetail();
   else if (r.view === 'debt') openDebtActionModal(r.arg);
+  else if (r.view === 'scheduled') openScheduledModal();
   else closeModal();
 }
 
@@ -1475,6 +1492,7 @@ function openEditTransactionModal(txId, returnView = null, returnArg = null) {
   };
 
   const linkedDebt = t.debt_id ? state.debts.find(d => d.id === t.debt_id) : null;
+  const fromSched = isScheduledTx(t);
 
   openModal(`
     <div class="flex items-center justify-between mb-4">
@@ -1482,6 +1500,7 @@ function openEditTransactionModal(txId, returnView = null, returnArg = null) {
       <button onclick="returnFromEdit()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
     </div>
 
+    ${fromSched ? `<div class="card-soft rounded-xl px-3 py-2 text-xs mb-3 muted">📅 Paiement planifié validé : <strong>${esc(getTxDisplayTitle(t))}</strong>. Modifier le montant ou supprimer réajustera ton budget automatiquement.</div>` : ''}
     ${linkedDebt ? `<div class="card-soft rounded-xl px-3 py-2 text-xs mb-3 muted">Liée à la dette : <strong>${esc(linkedDebt.label)}</strong>. La modifier ou la supprimer réajustera automatiquement les soldes concernés.</div>` : ''}
 
     <form onsubmit="saveEditedTransaction(event,'${t.id}')" class="space-y-3">
@@ -1545,7 +1564,7 @@ function openEditTransactionModal(txId, returnView = null, returnArg = null) {
       </div>
 
       <div>
-        <label class="text-xs muted">Note</label>
+        <label class="text-xs muted">Libellé / Note</label>
         <input id="etNote" value="${esc(t.note || '')}" class="input-field mt-1 text-sm" />
       </div>
 
@@ -1574,7 +1593,8 @@ async function saveEditedTransaction(e, txId) {
     tag_badge: document.getElementById('etBadge').value.trim() || null,
     note: document.getElementById('etNote').value.trim() || null,
     date: document.getElementById('etDate').value,
-    debt_id: oldTx.debt_id || null
+    debt_id: oldTx.debt_id || null,
+    scheduled_payment_id: oldTx.scheduled_payment_id || null
   };
 
   const touched = { workspace: false, budgets: new Set(), pots: new Set(), debts: new Set() };
@@ -1604,22 +1624,30 @@ async function deleteTransaction(txId) {
 function openHistoryModal(filter = 'all') {
   const list = state.transactions.filter(t => {
     if (filter === 'all') return true;
+    if (filter === 'scheduled') return isScheduledTx(t);
     if (filter === 'savings') return t.type === 'savings_in' || t.type === 'savings_out';
     return t.type === filter;
-  }).slice(0, 80);
+  }).slice(0, 100);
 
   const rows = list.map(t => {
     const b = state.budgets.find(x => x.id === t.budget_id);
     const sign = (t.type === 'income' || t.type === 'savings_out') ? '+' : (t.type === 'transfer' ? '⇄ ' : '-');
-    const title = t.category_name || (t.type === 'transfer' ? 'Transfert' : (t.type === 'savings_in' ? 'Vers épargne' : 'Depuis épargne'));
+    const sched = isScheduledTx(t);
+    const title = getTxDisplayTitle(t);
+    const subParts = [t.date];
+    if (b) subParts.push(esc(b.name));
+    if (sched && t.category_name) subParts.push(esc(t.category_name));
+    if (!sched && t.note) subParts.push(esc(t.note));
+
     return `
       <div onclick="openEditTransactionModal('${t.id}', 'history', '${filter}')" class="flex items-center justify-between py-2.5 border-b last:border-0 text-sm cursor-pointer" style="border-color: var(--border);">
         <div class="min-w-0 pr-2">
-          <div class="font-medium truncate">
-            ${esc(title)}
-            ${t.tag_badge ? `<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded card-soft muted">${esc(t.tag_badge)}</span>` : ''}
+          <div class="font-medium truncate flex items-center gap-1.5">
+            <span class="truncate">${esc(title)}</span>
+            ${sched ? '<span class="text-[10px] px-1.5 py-0.5 rounded card-soft muted shrink-0">📅 Planifié</span>' : ''}
+            ${t.tag_badge ? `<span class="text-[10px] px-1.5 py-0.5 rounded card-soft muted shrink-0">${esc(t.tag_badge)}</span>` : ''}
           </div>
-          <div class="text-[11px] muted truncate">${t.date}${b ? ' • ' + esc(b.name) : ''}${t.note ? ' • ' + esc(t.note) : ''}</div>
+          <div class="text-[11px] muted truncate">${subParts.join(' • ')}</div>
         </div>
         <div class="font-semibold shrink-0 ${sign === '+' ? 'text-emerald-700' : ''}">${sign}${fmtMoney(t.amount)}</div>
       </div>`;
@@ -1631,7 +1659,7 @@ function openHistoryModal(filter = 'all') {
       <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
     </div>
     <div class="flex gap-1 mb-3 overflow-x-auto no-scrollbar text-xs">
-      ${[['all','Tout'],['expense','Dépenses'],['income','Revenus'],['transfer','Transferts'],['savings','Épargne']].map(([k,lbl]) =>
+      ${[['all','Tout'],['scheduled','📅 Planifiés'],['expense','Dépenses'],['income','Revenus'],['transfer','Transferts'],['savings','Épargne']].map(([k,lbl]) =>
         `<button onclick="openHistoryModal('${k}')" class="px-2.5 py-1.5 rounded-lg shrink-0 ${filter===k?'accent-bg':'card-soft muted'}">${lbl}</button>`
       ).join('')}
     </div>
@@ -1663,28 +1691,34 @@ function openBudgetDetail(budgetId) {
 
   const recentTx = state.transactions
     .filter(t => t.budget_id === budgetId || t.to_budget_id === budgetId)
-    .slice(0, 30);
+    .slice(0, 35);
 
   const txHtml = recentTx.map(t => {
     let sign = '-';
-    let title = t.category_name || 'Dépense';
+    const sched = isScheduledTx(t);
+    let title = getTxDisplayTitle(t);
     if (t.type === 'income' || t.type === 'savings_out' || (t.type === 'transfer' && t.to_budget_id === budgetId)) {
       sign = '+';
       if (t.type === 'transfer') title = 'Transfert reçu';
       if (t.type === 'savings_out') title = 'Retrait épargne';
     } else if (t.type === 'transfer') {
       title = 'Transfert envoyé';
-    } else if (t.type === 'savings_in') {
+    } else if (t.type === 'savings_in' && !sched) {
       title = 'Vers épargne';
     }
+    const subParts = [t.date];
+    if (sched && t.category_name) subParts.push(esc(t.category_name));
+    if (!sched && t.note) subParts.push(esc(t.note));
+
     return `
       <div onclick="openEditTransactionModal('${t.id}', 'budget', '${budgetId}')" class="flex items-center justify-between py-2 border-b last:border-0 text-sm cursor-pointer" style="border-color: var(--border);">
         <div class="min-w-0 pr-2">
-          <div class="font-medium truncate">
-            ${esc(title)}
-            ${t.tag_badge ? `<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded card-soft muted">${esc(t.tag_badge)}</span>` : ''}
+          <div class="font-medium truncate flex items-center gap-1.5">
+            <span class="truncate">${esc(title)}</span>
+            ${sched ? '<span class="text-[10px] px-1.5 py-0.5 rounded card-soft muted shrink-0">📅 Planifié</span>' : ''}
+            ${t.tag_badge ? `<span class="text-[10px] px-1.5 py-0.5 rounded card-soft muted shrink-0">${esc(t.tag_badge)}</span>` : ''}
           </div>
-          <div class="text-[11px] muted truncate">${t.date}${t.note ? ' • ' + esc(t.note) : ''}</div>
+          <div class="text-[11px] muted truncate">${subParts.join(' • ')}</div>
         </div>
         <span class="font-semibold shrink-0 ${sign === '+' ? 'text-emerald-700' : ''}">${sign}${fmtMoney(t.amount)}</span>
       </div>`;
@@ -1909,7 +1943,6 @@ function openSavingsDetail() {
       <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
     </div>
 
-    <!-- 1. Épargne totale modifiable directement sans créer de cagnotte -->
     <div class="card-soft rounded-2xl p-3.5 mb-4 space-y-2.5">
       <div class="flex items-baseline justify-between">
         <div>
@@ -1928,7 +1961,6 @@ function openSavingsDetail() {
       </form>
     </div>
 
-    <!-- 2. Objectifs d'épargne (activables/désactivables) -->
     <div class="card-soft rounded-2xl p-3.5 mb-4 space-y-3">
       <label class="flex items-center justify-between cursor-pointer">
         <span class="text-xs font-semibold">Activer les objectifs d'épargne</span>
@@ -1956,13 +1988,11 @@ function openSavingsDetail() {
       </div>
     </div>
 
-    <!-- 3. Graphique d'évolution -->
     <div class="mb-5">
       <div class="text-xs font-bold uppercase tracking-wider muted mb-2">Mouvements nets par mois (${year})</div>
       <div class="h-36"><canvas id="savingsChart"></canvas></div>
     </div>
 
-    <!-- 4. Cagnottes en bas (optionnelles, pour catégoriser l'épargne) -->
     <div class="pt-3 border-t mb-4" style="border-color: var(--border);">
       <div class="flex items-center justify-between mb-2">
         <div>
@@ -2454,11 +2484,12 @@ async function deleteDebt(id) {
 }
 
 /* =====================================================================
-   PAIEMENTS PLANIFIÉS
+   PAIEMENTS PLANIFIÉS (À VALIDER + DÉJÀ VALIDÉS SUR CE CYCLE)
    ===================================================================== */
 function openScheduledModal() {
   const cycle = getCycleRange(state.workspace.payday, 0);
   const dueNow = state.scheduled.filter(p => p.next_due_date <= cycle.endISO);
+  const validatedCycle = state.transactions.filter(t => t.date >= cycle.startISO && t.date <= cycle.endISO && isScheduledTx(t));
   const later = state.scheduled.filter(p => p.next_due_date > cycle.endISO);
   const autoDueCount = dueNow.filter(p => !p.is_manual).length;
 
@@ -2497,6 +2528,23 @@ function openScheduledModal() {
       </div>`;
   };
 
+  const renderValidatedItem = (t) => {
+    const b = state.budgets.find(x => x.id === t.budget_id);
+    const sign = t.type === 'income' ? '+' : '-';
+    const title = getTxDisplayTitle(t);
+    return `
+      <div onclick="openEditTransactionModal('${t.id}', 'scheduled')" class="flex items-center justify-between py-2.5 border-b last:border-0 cursor-pointer" style="border-color: var(--border);">
+        <div class="min-w-0 pr-2 flex-1">
+          <div class="text-sm font-medium truncate">${esc(title)}</div>
+          <div class="text-[11px] muted truncate">${t.date}${b ? ' • ' + esc(b.name) : ''}${t.category_name ? ' • ' + esc(t.category_name) : ''}</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="text-sm font-bold ${sign === '+' ? 'text-emerald-700' : ''}">${sign}${fmtMoney(t.amount)}</span>
+          <span class="text-xs muted">✏️</span>
+        </div>
+      </div>`;
+  };
+
   openModal(`
     <div class="flex items-center justify-between mb-3">
       <h3 class="font-bold text-lg">Paiements planifiés</h3>
@@ -2525,9 +2573,16 @@ function openScheduledModal() {
     <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Paiements à valider <span class="font-normal">(clic = modifier)</span></div>
     <div class="mb-4">${dueNow.map(p => renderItem(p, true)).join('') || '<div class="text-xs muted py-3 text-center">Tout est à jour pour ce cycle ✨</div>'}</div>
 
+    <div class="pt-3 border-t mb-4" style="border-color: var(--border);">
+      <div class="text-xs font-bold uppercase tracking-wider muted mb-1">✅ Validés sur ce cycle (${validatedCycle.length}) <span class="font-normal">(clic = ajuster montant)</span></div>
+      <div>${validatedCycle.map(t => renderValidatedItem(t)).join('') || '<div class="text-xs muted py-2.5 text-center">Aucun paiement validé sur ce cycle.</div>'}</div>
+    </div>
+
     ${later.length > 0 ? `
-      <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Prochains cycles</div>
-      <div>${later.map(p => renderItem(p, false)).join('')}</div>` : ''}
+      <div class="pt-3 border-t" style="border-color: var(--border);">
+        <div class="text-xs font-bold uppercase tracking-wider muted mb-1">Prochains cycles</div>
+        <div>${later.map(p => renderItem(p, false)).join('')}</div>
+      </div>` : ''}
   `);
 }
 
@@ -2682,12 +2737,12 @@ async function executeSingleScheduled(p) {
   if (b) {
     let tx = null;
     if (p.type === 'income') {
-      tx = { workspace_id: wsId, type: 'income', amount: amt, budget_id: b.id, debt_id: p.debt_id || null, category_name: p.category_name || 'Salaire', note: noteText, date: today };
+      tx = { workspace_id: wsId, type: 'income', amount: amt, budget_id: b.id, debt_id: p.debt_id || null, scheduled_payment_id: p.id, category_name: p.category_name || 'Salaire', note: noteText, date: today };
     } else if (p.type === 'expense') {
-      tx = { workspace_id: wsId, type: 'expense', amount: amt, budget_id: b.id, debt_id: p.debt_id || null, category_name: p.category_name || 'Charges fixes', note: noteText, date: today };
+      tx = { workspace_id: wsId, type: 'expense', amount: amt, budget_id: b.id, debt_id: p.debt_id || null, scheduled_payment_id: p.id, category_name: p.category_name || 'Charges fixes', note: noteText, date: today };
     } else if (p.type === 'self_debt') {
       const debt = state.debts.find(d => d.id === p.debt_id);
-      tx = { workspace_id: wsId, type: 'savings_in', amount: amt, budget_id: b.id, savings_pot_id: debt ? debt.savings_pot_id : null, debt_id: p.debt_id || null, category_name: 'Remboursement épargne', note: noteText, date: today };
+      tx = { workspace_id: wsId, type: 'savings_in', amount: amt, budget_id: b.id, savings_pot_id: debt ? debt.savings_pot_id : null, debt_id: p.debt_id || null, scheduled_payment_id: p.id, category_name: 'Remboursement épargne', note: noteText, date: today };
     }
     if (tx) {
       await sbRun(sb.from('transactions').insert(tx));

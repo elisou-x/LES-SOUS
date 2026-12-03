@@ -123,7 +123,7 @@
         </div>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
-        <button onclick="openHistoryModal()" class="card w-9 h-9 rounded-xl flex items-center justify-center text-base" title="Historique complet">📜</button>
+        <button onclick="openHistoryModal('all', true)" class="card w-9 h-9 rounded-xl flex items-center justify-center text-base" title="Historique complet">📜</button>
         <button onclick="openScheduledModal()" class="relative card w-9 h-9 rounded-xl flex items-center justify-center text-base" title="Paiements planifiés">
           📅
           <span id="schedBadge" class="hidden absolute -top-1 -right-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full accent-bg">0</span>
@@ -224,7 +224,9 @@ const state = {
   charts: [],
   justDragged: false,
   reorderDebts: false,
-  editReturn: null
+  editReturn: null,
+  historyFilter: 'all',
+  historySearch: ''
 };
 
 window._activeDragMove = null;
@@ -270,6 +272,10 @@ function esc(str) {
   return String(str ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
+function normalizeSearch(str) {
+  return String(str ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
 function parseNum(v) {
   if (v === null || v === undefined) return NaN;
   const s = String(v).trim().replace(/[\s\u00A0\u202F]/g, '').replace(',', '.');
@@ -298,6 +304,11 @@ function isScheduledTx(t) {
   return state.scheduled.some(p =>
     t.note === p.title || (p.description && t.note === `${p.title} — ${p.description}`)
   );
+}
+
+function isSalaryPayment(p) {
+  if (!p || p.type !== 'income') return false;
+  return /salaire|paye|paie/i.test(p.title || '') || /salaire|paye|paie/i.test(p.category_name || '');
 }
 
 function getTxDisplayTitle(t) {
@@ -1138,7 +1149,7 @@ function renderDebtsWidget(arrows) {
 }
 
 /* =====================================================================
-   MOTEUR DE SYNCHRONISATION DES SOLDES (CRÉER / MODIFIER / SUPPRIMER)
+   MOTEUR DE SYNCHRONISATION DES SOLDES
    ===================================================================== */
 function applyTxDeltaInMemory(tx, factor, touched) {
   const amt = round2(Number(tx.amount) * factor);
@@ -1205,6 +1216,186 @@ async function flushTouched(touched) {
     if (d) jobs.push(sbRun(sb.from('debts').update({ remaining_amount: d.remaining_amount, is_settled: d.is_settled }).eq('id', id)));
   });
   await Promise.all(jobs);
+}
+
+/* =====================================================================
+   MODALE "DISPATCHER MA PAIE" (OUVERTE À LA VALIDATION DU SALAIRE)
+   ===================================================================== */
+function openDispatchSalaryModal(salaryAmount, sourceBudgetId) {
+  const sourceBudget = state.budgets.find(b => b.id === sourceBudgetId)
+    || state.budgets.find(b => b.is_default_income)
+    || state.budgets[0];
+  if (!sourceBudget) return;
+
+  const otherBudgets = state.budgets.filter(b => b.id !== sourceBudget.id);
+  const sav = getSavingsBreakdown();
+  const monthlySavHint = (state.workspace.savings_goal_enabled !== false && Number(state.workspace.monthly_savings_goal) > 0)
+    ? Number(state.workspace.monthly_savings_goal)
+    : 0;
+
+  window._dispatchSourceBal = Number(sourceBudget.balance);
+
+  const budgetRows = otherBudgets.map(b => {
+    const key = `b:${b.id}`;
+    const hint = Number(b.monthly_target) > 0
+      ? `<button type="button" onclick="setDispatchField('${key}', ${b.monthly_target})" class="text-[10px] px-2 py-0.5 rounded card muted shrink-0">Repère ${fmtMoney(b.monthly_target)}</button>`
+      : '';
+    return `
+      <div class="card-soft rounded-2xl p-3 flex items-center justify-between gap-2">
+        <div class="min-w-0 flex-1">
+          <div class="text-sm font-semibold truncate">${esc(b.icon)} ${esc(b.name)}</div>
+          <div class="text-[11px] muted flex items-center gap-1.5 flex-wrap mt-0.5">
+            <span>Actuel : ${fmtMoney(b.balance)}</span>
+            ${hint}
+          </div>
+        </div>
+        <div class="w-28 shrink-0">
+          <input type="text" inputmode="decimal" data-dispatch-target="${key}" oninput="recalcDispatchSummary()" placeholder="0,00" class="input-field text-right font-bold text-sm py-2" />
+        </div>
+      </div>`;
+  }).join('');
+
+  const savingsRows = [
+    {
+      key: 's:general',
+      icon: '🌱',
+      name: 'Épargne libre',
+      bal: sav.base,
+      hintAmt: monthlySavHint
+    },
+    ...state.savingsPots.map(p => ({
+      key: `s:${p.id}`,
+      icon: p.icon,
+      name: `Cagnotte : ${p.name}`,
+      bal: p.balance,
+      hintAmt: 0
+    }))
+  ].map(item => `
+    <div class="card-soft rounded-2xl p-3 flex items-center justify-between gap-2">
+      <div class="min-w-0 flex-1">
+        <div class="text-sm font-semibold truncate">${esc(item.icon)} ${esc(item.name)}</div>
+        <div class="text-[11px] muted flex items-center gap-1.5 flex-wrap mt-0.5">
+          <span>Actuel : ${fmtMoney(item.bal)}</span>
+          ${item.hintAmt > 0 ? `<button type="button" onclick="setDispatchField('${item.key}', ${item.hintAmt})" class="text-[10px] px-2 py-0.5 rounded card muted shrink-0">Obj. ${fmtMoney(item.hintAmt)}</button>` : ''}
+        </div>
+      </div>
+      <div class="w-28 shrink-0">
+        <input type="text" inputmode="decimal" data-dispatch-target="${item.key}" oninput="recalcDispatchSummary()" placeholder="0,00" class="input-field text-right font-bold text-sm py-2" />
+      </div>
+    </div>`).join('');
+
+  openModal(`
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <h3 class="font-bold text-lg">Dispatcher ma paie 💸</h3>
+        <div class="text-xs muted">Paie validée : <strong class="text-emerald-700">+${fmtMoney(salaryAmount)}</strong> dans ${esc(sourceBudget.icon)} ${esc(sourceBudget.name)}</div>
+      </div>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+
+    <div class="rounded-2xl p-3.5 mb-4 space-y-1.5 text-xs" style="background:#4F6D61; color:#FAF7F2;">
+      <div class="flex justify-between">
+        <span class="opacity-90">Total réparti</span>
+        <strong id="dispTotalSent">0,00 €</strong>
+      </div>
+      <div class="flex justify-between text-sm pt-1 border-t border-white/20">
+        <span>Reste dans ${esc(sourceBudget.name)}</span>
+        <strong id="dispSourceRemain">${fmtMoney(sourceBudget.balance)}</strong>
+      </div>
+    </div>
+
+    <form onsubmit="submitDispatchSalary(event, '${sourceBudget.id}')" class="space-y-4">
+      ${otherBudgets.length > 0 ? `
+        <div class="space-y-2">
+          <div class="text-xs font-bold uppercase tracking-wider muted">Vers mes budgets</div>
+          ${budgetRows}
+        </div>` : ''}
+
+      <div class="space-y-2">
+        <div class="text-xs font-bold uppercase tracking-wider muted">Vers mon épargne</div>
+        ${savingsRows}
+      </div>
+
+      <div class="flex gap-2 pt-2">
+        <button type="button" onclick="closeModal()" class="px-4 py-3 rounded-xl text-xs font-semibold card-soft muted">Plus tard</button>
+        <button type="submit" class="flex-1 py-3 rounded-xl font-semibold accent-bg">Valider la répartition</button>
+      </div>
+    </form>
+  `);
+}
+
+function setDispatchField(key, amount) {
+  const input = document.querySelector(`[data-dispatch-target="${key}"]`);
+  if (!input) return;
+  input.value = round2(amount);
+  recalcDispatchSummary();
+}
+
+function recalcDispatchSummary() {
+  let totalSent = 0;
+  document.querySelectorAll('[data-dispatch-target]').forEach(inp => {
+    const v = parseNum(inp.value);
+    if (!isNaN(v) && v > 0) totalSent = round2(totalSent + v);
+  });
+  const remain = round2((window._dispatchSourceBal || 0) - totalSent);
+  const sentEl = document.getElementById('dispTotalSent');
+  const remEl = document.getElementById('dispSourceRemain');
+  if (sentEl) sentEl.textContent = fmtMoney(totalSent);
+  if (remEl) {
+    remEl.textContent = fmtMoney(remain);
+    remEl.style.color = remain < 0 ? '#FECACA' : '#FAF7F2';
+  }
+}
+
+async function submitDispatchSalary(e, sourceBudgetId) {
+  e.preventDefault();
+  const wsId = state.workspace.id;
+  const today = toLocalISO(new Date());
+  const touched = { workspace: false, budgets: new Set(), pots: new Set(), debts: new Set() };
+  const txList = [];
+
+  document.querySelectorAll('[data-dispatch-target]').forEach(inp => {
+    const amt = round2(parseNum(inp.value));
+    if (isNaN(amt) || amt <= 0) return;
+    const [kind, targetId] = inp.dataset.dispatchTarget.split(':');
+    if (kind === 'b') {
+      const tx = {
+        workspace_id: wsId,
+        type: 'transfer',
+        amount: amt,
+        budget_id: sourceBudgetId,
+        to_budget_id: targetId,
+        note: 'Répartition paie',
+        date: today
+      };
+      txList.push(tx);
+      applyTxDeltaInMemory(tx, 1, touched);
+    } else if (kind === 's') {
+      const potId = targetId === 'general' ? null : targetId;
+      const tx = {
+        workspace_id: wsId,
+        type: 'savings_in',
+        amount: amt,
+        budget_id: sourceBudgetId,
+        savings_pot_id: potId,
+        note: 'Répartition paie',
+        date: today
+      };
+      txList.push(tx);
+      applyTxDeltaInMemory(tx, 1, touched);
+    }
+  });
+
+  if (txList.length === 0) {
+    closeModal();
+    return;
+  }
+
+  await sbRun(sb.from('transactions').insert(txList));
+  await flushTouched(touched);
+  closeModal();
+  await loadAllData();
+  toast('Paie répartie avec succès');
 }
 
 /* =====================================================================
@@ -1457,14 +1648,14 @@ async function submitQuickAdd(e) {
 }
 
 /* =====================================================================
-   MODIFIER OU SUPPRIMER N'IMPORTE QUELLE OPÉRATION
+   MODIFIER OU SUPPRIMER N'IMPORTE QUELLE OPÉRATION + HISTORIQUE + RECHERCHE
    ===================================================================== */
 function returnFromEdit() {
   const r = state.editReturn;
   state.editReturn = null;
   if (!r) { closeModal(); return; }
   if (r.view === 'budget') openBudgetDetail(r.arg);
-  else if (r.view === 'history') openHistoryModal(r.arg || 'all');
+  else if (r.view === 'history') openHistoryModal(r.arg || state.historyFilter, false);
   else if (r.view === 'savings') openSavingsDetail();
   else if (r.view === 'debt') openDebtActionModal(r.arg);
   else if (r.view === 'scheduled') openScheduledModal();
@@ -1621,15 +1812,82 @@ async function deleteTransaction(txId) {
   returnFromEdit();
 }
 
-function openHistoryModal(filter = 'all') {
-  const list = state.transactions.filter(t => {
-    if (filter === 'all') return true;
-    if (filter === 'scheduled') return isScheduledTx(t);
-    if (filter === 'savings') return t.type === 'savings_in' || t.type === 'savings_out';
-    return t.type === filter;
-  }).slice(0, 100);
+function openHistoryModal(filter = state.historyFilter, resetSearch = false) {
+  state.historyFilter = filter;
+  if (resetSearch) state.historySearch = '';
 
-  const rows = list.map(t => {
+  openModal(`
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-lg">Historique <span class="text-xs font-normal muted">(clic = modifier/suppr.)</span></h3>
+      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+
+    <div class="relative mb-2.5">
+      <input id="histSearchInput" type="search" value="${esc(state.historySearch)}" oninput="onHistorySearchInput(this.value)" placeholder="Rechercher (étiquette, note, Revolut, budget, €)..." class="input-field text-sm pr-9" />
+      <button id="histSearchClear" type="button" onclick="clearHistorySearch()" class="${state.historySearch ? '' : 'hidden'} absolute right-2.5 top-1/2 -translate-y-1/2 text-xs muted px-1.5 py-1">✕</button>
+    </div>
+
+    <div class="flex gap-1 mb-3 overflow-x-auto no-scrollbar text-xs">
+      ${[['all','Tout'],['scheduled','📅 Planifiés'],['expense','Dépenses'],['income','Revenus'],['transfer','Transferts'],['savings','Épargne']].map(([k,lbl]) =>
+        `<button onclick="openHistoryModal('${k}', false)" class="px-2.5 py-1.5 rounded-lg shrink-0 ${filter===k?'accent-bg':'card-soft muted'}">${lbl}</button>`
+      ).join('')}
+    </div>
+
+    <div id="histListContainer"></div>
+  `);
+
+  renderHistoryList();
+}
+
+function onHistorySearchInput(val) {
+  state.historySearch = val;
+  const clr = document.getElementById('histSearchClear');
+  if (clr) clr.classList.toggle('hidden', !val);
+  renderHistoryList();
+}
+
+function clearHistorySearch() {
+  state.historySearch = '';
+  const inp = document.getElementById('histSearchInput');
+  if (inp) { inp.value = ''; inp.focus(); }
+  const clr = document.getElementById('histSearchClear');
+  if (clr) clr.classList.add('hidden');
+  renderHistoryList();
+}
+
+function renderHistoryList() {
+  const container = document.getElementById('histListContainer');
+  if (!container) return;
+
+  const filter = state.historyFilter;
+  const q = normalizeSearch(state.historySearch.trim());
+
+  const list = state.transactions.filter(t => {
+    if (filter === 'scheduled' && !isScheduledTx(t)) return false;
+    else if (filter === 'savings' && !(t.type === 'savings_in' || t.type === 'savings_out')) return false;
+    else if (filter !== 'all' && filter !== 'scheduled' && filter !== 'savings' && t.type !== filter) return false;
+
+    if (!q) return true;
+    const b = state.budgets.find(x => x.id === t.budget_id);
+    const tb = state.budgets.find(x => x.id === t.to_budget_id);
+    const pot = state.savingsPots.find(x => x.id === t.savings_pot_id);
+    const haystack = normalizeSearch([
+      getTxDisplayTitle(t),
+      t.category_name,
+      t.note,
+      t.tag_badge,
+      b?.name,
+      tb?.name,
+      pot?.name,
+      t.date,
+      String(t.amount),
+      fmtMoney(t.amount),
+      isScheduledTx(t) ? 'planifie' : ''
+    ].filter(Boolean).join(' '));
+    return haystack.includes(q);
+  }).slice(0, 120);
+
+  container.innerHTML = list.map(t => {
     const b = state.budgets.find(x => x.id === t.budget_id);
     const sign = (t.type === 'income' || t.type === 'savings_out') ? '+' : (t.type === 'transfer' ? '⇄ ' : '-');
     const sched = isScheduledTx(t);
@@ -1651,20 +1909,7 @@ function openHistoryModal(filter = 'all') {
         </div>
         <div class="font-semibold shrink-0 ${sign === '+' ? 'text-emerald-700' : ''}">${sign}${fmtMoney(t.amount)}</div>
       </div>`;
-  }).join('');
-
-  openModal(`
-    <div class="flex items-center justify-between mb-3">
-      <h3 class="font-bold text-lg">Historique <span class="text-xs font-normal muted">(clic = modifier/suppr.)</span></h3>
-      <button onclick="closeModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
-    </div>
-    <div class="flex gap-1 mb-3 overflow-x-auto no-scrollbar text-xs">
-      ${[['all','Tout'],['scheduled','📅 Planifiés'],['expense','Dépenses'],['income','Revenus'],['transfer','Transferts'],['savings','Épargne']].map(([k,lbl]) =>
-        `<button onclick="openHistoryModal('${k}')" class="px-2.5 py-1.5 rounded-lg shrink-0 ${filter===k?'accent-bg':'card-soft muted'}">${lbl}</button>`
-      ).join('')}
-    </div>
-    <div>${rows || '<div class="text-xs muted text-center py-6">Aucune opération trouvée.</div>'}</div>
-  `);
+  }).join('') || '<div class="text-xs muted text-center py-6">Aucune opération trouvée.</div>';
 }
 
 /* =====================================================================
@@ -2484,7 +2729,7 @@ async function deleteDebt(id) {
 }
 
 /* =====================================================================
-   PAIEMENTS PLANIFIÉS (À VALIDER + DÉJÀ VALIDÉS SUR CE CYCLE)
+   PAIEMENTS PLANIFIÉS (À VALIDER + DÉJÀ VALIDÉS + DÉCLENCHEUR PAIE)
    ===================================================================== */
 function openScheduledModal() {
   const cycle = getCycleRange(state.workspace.payday, 0);
@@ -2781,18 +3026,36 @@ async function executeSingleScheduled(p) {
 async function validateScheduled(id, reopenModal = true) {
   const p = state.scheduled.find(x => x.id === id);
   if (!p) return;
+  const wasSalary = isSalaryPayment(p);
+  const salaryInfo = { amount: Number(p.amount), budgetId: p.budget_id };
+
   await executeSingleScheduled(p);
   await loadAllData();
+
+  if (wasSalary) {
+    openDispatchSalaryModal(salaryInfo.amount, salaryInfo.budgetId);
+    return;
+  }
   if (reopenModal) openScheduledModal();
   toast('Paiement validé');
 }
 
 async function validateAllAutoScheduled(reopenModal = true) {
   const dueAuto = getPendingScheduledForCycle().filter(p => !p.is_manual);
+  let validatedSalary = null;
+
   for (const p of dueAuto) {
+    if (isSalaryPayment(p)) {
+      validatedSalary = { amount: Number(p.amount), budgetId: p.budget_id };
+    }
     await executeSingleScheduled(p);
   }
   await loadAllData();
+
+  if (validatedSalary) {
+    openDispatchSalaryModal(validatedSalary.amount, validatedSalary.budgetId);
+    return;
+  }
   if (reopenModal) openScheduledModal();
   toast(`${dueAuto.length} paiements validés`);
 }
@@ -3107,6 +3370,251 @@ async function saveForecastOverride(e, monthKey) {
 }
 
 /* =====================================================================
+   NETTOYAGE DES ÉTIQUETTES & SAUVEGARDE CSV (DANS RÉGLAGES)
+   ===================================================================== */
+function getUniqueLabelsSummary() {
+  const map = new Map();
+  const ensure = (name) => {
+    if (!name) return null;
+    if (!map.has(name)) map.set(name, { name, txCount: 0, schedCount: 0, catIds: [] });
+    return map.get(name);
+  };
+  state.categories.forEach(c => {
+    const item = ensure(c.name);
+    if (item) item.catIds.push(c.id);
+  });
+  state.transactions.forEach(t => {
+    const item = ensure(t.category_name);
+    if (item) item.txCount++;
+  });
+  state.scheduled.forEach(p => {
+    const item = ensure(p.category_name);
+    if (item) item.schedCount++;
+  });
+  return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}
+
+function openCategoriesManagerModal() {
+  const list = getUniqueLabelsSummary();
+  window._catMgrList = list.map(x => x.name);
+
+  // Détection de doublons (casse ou espaces)
+  const normGroups = new Map();
+  list.forEach(item => {
+    const k = normalizeSearch(item.name.trim());
+    if (!normGroups.has(k)) normGroups.set(k, []);
+    normGroups.get(k).push(item.name);
+  });
+  const dupGroups = Array.from(normGroups.values()).filter(g => g.length > 1);
+
+  const rows = list.map((item, idx) => `
+    <div class="flex items-center justify-between py-2.5 border-b last:border-0 gap-2" style="border-color: var(--border);">
+      <div class="min-w-0 flex-1">
+        <div class="text-sm font-medium truncate">${esc(item.name)}</div>
+        <div class="text-[11px] muted">${item.txCount} opération${item.txCount>1?'s':''}${item.schedCount ? ` • ${item.schedCount} planifié${item.schedCount>1?'s':''}` : ''}</div>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" onclick="openRenameCategoryModal(${idx})" class="px-2 py-1 rounded-lg card-soft text-xs" title="Renommer">✏️</button>
+        ${list.length > 1 ? `<button type="button" onclick="openMergeCategoryModal(${idx})" class="px-2 py-1 rounded-lg card-soft text-xs" title="Fusionner vers une autre">🔀</button>` : ''}
+        <button type="button" onclick="armDelete(this, () => deleteCategoryEverywhere(${idx}))" class="px-2 py-1 rounded-lg card-soft text-xs text-red-600 transition" title="Supprimer">🗑️</button>
+      </div>
+    </div>`).join('');
+
+  openModal(`
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-lg">Nettoyer les étiquettes</h3>
+      <button onclick="openSettingsModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+    <p class="text-xs muted mb-3">Renomme (✏️), fusionne deux doublons (🔀) ou supprime (🗑️) une étiquette : toutes tes opérations sont mises à jour automatiquement.</p>
+
+    ${dupGroups.length > 0 ? `
+      <button type="button" onclick="mergeCaseDuplicates()" class="w-full py-2.5 rounded-xl text-xs font-semibold accent-bg mb-3">
+        ✨ Fusionner automatiquement ${dupGroups.length} doublon${dupGroups.length>1?'s':''} (majuscules/espaces)
+      </button>` : ''}
+
+    <div>${rows || '<div class="text-xs muted text-center py-4">Aucune étiquette enregistrée.</div>'}</div>
+  `);
+}
+
+function openRenameCategoryModal(idx) {
+  const oldName = window._catMgrList?.[idx];
+  if (!oldName) return;
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">Renommer l'étiquette</h3>
+      <button onclick="openCategoriesManagerModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+    <form onsubmit="submitRenameCategory(event, ${idx})" class="space-y-3">
+      <div>
+        <label class="text-xs muted">Ancien nom</label>
+        <div class="text-sm font-semibold mt-0.5">${esc(oldName)}</div>
+      </div>
+      <div>
+        <label class="text-xs muted">Nouveau nom</label>
+        <input id="rcNewName" required value="${esc(oldName)}" class="input-field mt-1" />
+      </div>
+      <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Renommer partout</button>
+    </form>
+  `);
+}
+
+async function submitRenameCategory(e, idx) {
+  e.preventDefault();
+  const oldName = window._catMgrList?.[idx];
+  const newName = document.getElementById('rcNewName').value.trim();
+  if (!oldName || !newName || oldName === newName) { openCategoriesManagerModal(); return; }
+  const wsId = state.workspace.id;
+
+  await Promise.all([
+    sbRun(sb.from('categories').update({ name: newName }).eq('workspace_id', wsId).eq('name', oldName)),
+    sbRun(sb.from('transactions').update({ category_name: newName }).eq('workspace_id', wsId).eq('category_name', oldName)),
+    sbRun(sb.from('scheduled_payments').update({ category_name: newName }).eq('workspace_id', wsId).eq('category_name', oldName))
+  ]);
+
+  await loadAllData();
+  openCategoriesManagerModal();
+  toast('Étiquette renommée');
+}
+
+function openMergeCategoryModal(idx) {
+  const sourceName = window._catMgrList?.[idx];
+  if (!sourceName) return;
+  const targets = window._catMgrList.filter(n => n !== sourceName);
+
+  openModal(`
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-lg">Fusionner une étiquette</h3>
+      <button onclick="openCategoriesManagerModal()" class="w-8 h-8 rounded-full card-soft text-sm">✕</button>
+    </div>
+    <form onsubmit="submitMergeCategory(event, ${idx})" class="space-y-3">
+      <p class="text-xs muted">Toutes les opérations étiquetées <strong>« ${esc(sourceName)} »</strong> seront transférées vers l'étiquette choisie ci-dessous, puis « ${esc(sourceName)} » sera supprimée.</p>
+      <div>
+        <label class="text-xs muted">Fusionner vers</label>
+        <select id="mcTarget" class="input-field mt-1">
+          ${targets.map((n, i) => `<option value="${i}">${esc(n)}</option>`).join('')}
+        </select>
+      </div>
+      <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Fusionner</button>
+    </form>
+  `);
+  window._catMergeTargets = targets;
+}
+
+async function submitMergeCategory(e, idx) {
+  e.preventDefault();
+  const sourceName = window._catMgrList?.[idx];
+  const tIdx = Number(document.getElementById('mcTarget').value);
+  const targetName = window._catMergeTargets?.[tIdx];
+  if (!sourceName || !targetName) return;
+  const wsId = state.workspace.id;
+
+  await Promise.all([
+    sbRun(sb.from('transactions').update({ category_name: targetName }).eq('workspace_id', wsId).eq('category_name', sourceName)),
+    sbRun(sb.from('scheduled_payments').update({ category_name: targetName }).eq('workspace_id', wsId).eq('category_name', sourceName)),
+    sbRun(sb.from('categories').delete().eq('workspace_id', wsId).eq('name', sourceName))
+  ]);
+
+  await loadAllData();
+  openCategoriesManagerModal();
+  toast(`Fusionné dans « ${targetName} »`);
+}
+
+async function mergeCaseDuplicates() {
+  const list = getUniqueLabelsSummary();
+  const normGroups = new Map();
+  list.forEach(item => {
+    const k = normalizeSearch(item.name.trim());
+    if (!normGroups.has(k)) normGroups.set(k, []);
+    normGroups.get(k).push(item);
+  });
+
+  const wsId = state.workspace.id;
+  for (const group of normGroups.values()) {
+    if (group.length <= 1) continue;
+    // Garde la variante la plus utilisée (ou avec majuscule initiale)
+    group.sort((a, b) => (b.txCount + b.schedCount) - (a.txCount + a.schedCount));
+    const keeper = group[0].name.trim();
+    for (let i = 1; i < group.length; i++) {
+      const dup = group[i].name;
+      await Promise.all([
+        sbRun(sb.from('transactions').update({ category_name: keeper }).eq('workspace_id', wsId).eq('category_name', dup)),
+        sbRun(sb.from('scheduled_payments').update({ category_name: keeper }).eq('workspace_id', wsId).eq('category_name', dup)),
+        sbRun(sb.from('categories').delete().eq('workspace_id', wsId).eq('name', dup))
+      ]);
+    }
+  }
+
+  await loadAllData();
+  openCategoriesManagerModal();
+  toast('Doublons fusionnés');
+}
+
+async function deleteCategoryEverywhere(idx) {
+  const name = window._catMgrList?.[idx];
+  if (!name) return;
+  const wsId = state.workspace.id;
+
+  await Promise.all([
+    sbRun(sb.from('categories').delete().eq('workspace_id', wsId).eq('name', name)),
+    sbRun(sb.from('transactions').update({ category_name: 'Autre' }).eq('workspace_id', wsId).eq('category_name', name)),
+    sbRun(sb.from('scheduled_payments').update({ category_name: 'Autre' }).eq('workspace_id', wsId).eq('category_name', name))
+  ]);
+
+  await loadAllData();
+  openCategoriesManagerModal();
+  toast('Étiquette supprimée');
+}
+
+function exportTransactionsCSV() {
+  const typeNames = {
+    expense: 'Dépense',
+    income: 'Revenu',
+    transfer: 'Transfert',
+    savings_in: 'Vers épargne',
+    savings_out: 'Retrait épargne'
+  };
+  const csvCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+
+  const headers = ['Date', 'Type', 'Budget', 'Destination', 'Étiquette', 'Montant (€)', 'Pastille', 'Note', 'Planifié'];
+  const lines = [headers.map(csvCell).join(';')];
+
+  state.transactions.forEach(t => {
+    const b = state.budgets.find(x => x.id === t.budget_id);
+    const tb = state.budgets.find(x => x.id === t.to_budget_id);
+    const pot = state.savingsPots.find(x => x.id === t.savings_pot_id);
+    let dest = '';
+    if (t.type === 'transfer') dest = tb ? tb.name : '';
+    else if (t.type === 'savings_in' || t.type === 'savings_out') dest = pot ? pot.name : 'Épargne libre';
+
+    const amtFr = String(round2(Number(t.amount))).replace('.', ',');
+    const row = [
+      t.date,
+      typeNames[t.type] || t.type,
+      b ? b.name : '',
+      dest,
+      t.category_name || '',
+      amtFr,
+      t.tag_badge || '',
+      t.note || '',
+      isScheduledTx(t) ? 'Oui' : 'Non'
+    ];
+    lines.push(row.map(csvCell).join(';'));
+  });
+
+  const csvContent = '\uFEFF' + lines.join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `LES-SOUS-${toLocalISO(new Date())}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Fichier tableur téléchargé');
+}
+
+/* =====================================================================
    RÉGLAGES
    ===================================================================== */
 function openSettingsModal() {
@@ -3152,7 +3660,19 @@ function openSettingsModal() {
       <button type="submit" class="w-full py-3 rounded-xl font-semibold accent-bg">Enregistrer</button>
     </form>
 
-    <div class="mt-5 pt-4 border-t flex items-center justify-between text-xs" style="border-color: var(--border);">
+    <div class="mt-4 pt-4 border-t space-y-2" style="border-color: var(--border);">
+      <div class="text-xs font-bold uppercase tracking-wider muted">Outils & Sauvegarde</div>
+      <button type="button" onclick="openCategoriesManagerModal()" class="w-full py-2.5 px-3.5 rounded-xl card-soft text-xs font-semibold flex items-center justify-between">
+        <span>🏷️ Nettoyer / gérer les étiquettes</span>
+        <span class="muted">→</span>
+      </button>
+      <button type="button" onclick="exportTransactionsCSV()" class="w-full py-2.5 px-3.5 rounded-xl card-soft text-xs font-semibold flex items-center justify-between">
+        <span>📥 Sauvegarder en fichier tableur (.csv)</span>
+        <span class="muted">↓</span>
+      </button>
+    </div>
+
+    <div class="mt-4 pt-4 border-t flex items-center justify-between text-xs" style="border-color: var(--border);">
       <span class="muted truncate pr-2">Connecté : ${esc(state.user?.email)}</span>
       <button onclick="logout()" class="px-3 py-1.5 rounded-lg card-soft text-red-600 font-semibold">Déconnexion</button>
     </div>
